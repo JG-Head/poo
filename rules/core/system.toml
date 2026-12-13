@@ -116,6 +116,9 @@ group = "App caches"
 kind = "path"
 paths = [
   "~/Library/Application Support/*/{Cache,Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,ShaderCache,GPUPersistentCache}",
+  # Electron has no Web Push, so losing a service worker costs these apps a slower next
+  # start, not notifications. Browsers that match here are claimed first by
+  # browser.service-worker-data, which keeps theirs.
   "~/Library/Application Support/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/*/Partitions/*/{Cache,Code Cache,GPUCache}",
   "~/Library/Application Support/*/Partitions/*/Service Worker/CacheStorage",

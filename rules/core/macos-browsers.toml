@@ -1,6 +1,7 @@
-# Web browsers on macOS: HTTP, code, GPU/shader and service worker caches per browser,
+# Web browsers on macOS: HTTP, code and GPU/shader caches per browser,
 # downloaded browser components, on-device AI models and superseded framework versions.
 # Cookies, Local Storage, IndexedDB, history, bookmarks and passwords are never matched.
+# Service worker storage is site data, not cache: it is kept (browser.service-worker-data).
 # Crashpad crash reports are handled by junk.crash-reports.
 #
 # Chromium layout on macOS: the HTTP and code caches live in ~/Library/Caches/<browser>,
@@ -27,7 +28,7 @@ warm_days = 7
 tags = ["browsers", "chrome", "chromium", "cache"]
 stacks = ["browsers", "macos"]
 description = "Chrome's disk cache in ~/Library/Caches, one folder per profile and channel. Readable without extra permissions."
-recommend = "Close Chrome first. Sites and offline web apps refill their service worker caches on the next visit; you stay signed in."
+recommend = "Close Chrome first. Pages load a little slower until the cache refills; you stay signed in."
 
 [[rule]]
 id = "browser.chrome-profile-caches"
@@ -37,17 +38,16 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Google/Chrome*/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/Google/Chrome*/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Google/Chrome*/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Google Chrome", "Google Chrome Beta", "Google Chrome Dev", "Google Chrome Canary", "Google Chrome for Testing"]
 warm_days = 7
-tags = ["browsers", "chrome", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "chrome", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Chrome's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
-recommend = "Close Chrome first. Sites and offline web apps refill their service worker caches on the next visit; you stay signed in."
+description = "Chrome's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+recommend = "Close Chrome first. Pages load a little slower until the cache refills; you stay signed in."
 
 [[rule]]
 id = "browser.chrome-ai-models"
@@ -150,16 +150,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/BraveSoftware/Brave-Browser*/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/BraveSoftware/Brave-Browser*/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/BraveSoftware/Brave-Browser*/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Brave Browser", "Brave Browser Beta", "Brave Browser Nightly"]
 warm_days = 7
-tags = ["browsers", "brave", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "brave", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Brave's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Brave's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.brave-old-versions"
@@ -209,16 +208,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Microsoft Edge*/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/Microsoft Edge*/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Microsoft Edge*/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Microsoft Edge", "Microsoft Edge Beta", "Microsoft Edge Dev", "Microsoft Edge Canary"]
 warm_days = 7
-tags = ["browsers", "edge", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "edge", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Edge's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Edge's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.edge-old-versions"
@@ -284,16 +282,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Arc/User Data/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/Arc/User Data/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Arc/User Data/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Arc"]
 warm_days = 7
-tags = ["browsers", "arc", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "arc", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Arc's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Arc's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.dia-cache"
@@ -320,16 +317,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Dia/User Data/*/{GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache}",
-  "~/Library/Application Support/Dia/User Data/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Dia/User Data/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Dia"]
 warm_days = 7
-tags = ["browsers", "dia", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "dia", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Dia's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Dia's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 # ---------------------------------------------------------------------------
 # Other Chromium browsers
@@ -361,16 +357,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Vivaldi*/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/Vivaldi*/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Vivaldi*/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Vivaldi", "Vivaldi Snapshot"]
 warm_days = 7
-tags = ["browsers", "vivaldi", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "vivaldi", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Vivaldi's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Vivaldi's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.opera-cache"
@@ -397,16 +392,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/com.operasoftware.*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,ShaderCache,GPUPersistentCache,Application Cache,component_crx_cache,extensions_crx_cache}",
-  "~/Library/Application Support/com.operasoftware.*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/com.operasoftware.*/_side_profiles/*/{Code Cache,GPUCache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Opera", "Opera GX", "Opera Air", "Opera Beta", "Opera Developer"]
 warm_days = 7
-tags = ["browsers", "opera", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "opera", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Opera's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Opera's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.helium-cache"
@@ -433,16 +427,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/net.imput.helium/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/net.imput.helium/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/net.imput.helium/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Helium"]
 warm_days = 7
-tags = ["browsers", "helium", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "helium", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Helium's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Helium's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.comet-cache"
@@ -469,16 +462,15 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/Comet/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/Comet/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/Comet/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Comet"]
 warm_days = 7
-tags = ["browsers", "comet", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "comet", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Comet's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Comet's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.chromium-cache"
@@ -507,16 +499,51 @@ group = "Browsers"
 kind = "path"
 paths = [
   "~/Library/Application Support/{Chromium,Thorium,BrowserOS,Yandex/YandexBrowser}/*/{Code Cache,GPUCache,DawnCache,DawnGraphiteCache,DawnWebGPUCache,GrShaderCache,GraphiteDawnCache,Application Cache}",
-  "~/Library/Application Support/{Chromium,Thorium,BrowserOS,Yandex/YandexBrowser}/*/Service Worker/{CacheStorage,ScriptCache}",
   "~/Library/Application Support/{Chromium,Thorium,BrowserOS,Yandex/YandexBrowser}/{ShaderCache,GrShaderCache,GraphiteDawnCache,GPUPersistentCache,component_crx_cache,extensions_crx_cache}",
 ]
 cost = "rebuild"
 contents = true
 running_apps = ["Chromium", "Thorium", "Yandex", "BrowserOS"]
 warm_days = 7
-tags = ["browsers", "chromium", "cache", "gpu-cache", "service-worker", "needs-permission"]
+tags = ["browsers", "chromium", "cache", "gpu-cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Chromium-based browser's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Chromium-based browser's code, GPU and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+
+# ---------------------------------------------------------------------------
+# Service worker storage in Chromium browsers (kept)
+# ---------------------------------------------------------------------------
+# ScriptCache holds each site's installed service worker scripts. When one is missing,
+# Chromium deletes the site's registration the next time the worker starts
+# (ServiceWorkerInstalledScriptsSender::Abort calls registration->ForceDelete()), and push
+# messages for it then fail and unsubscribe it. CacheStorage is the Cache API, which Chrome
+# clears with "Cookies and site data", not "Cached images and files"
+# (DATA_TYPE_CACHE_STORAGE is part of DATA_TYPE_SITE_DATA), and can hold content saved
+# for offline. Electron apps get no Web Push, so their copies stay in the app rules.
+
+[[rule]]
+id = "browser.service-worker-data"
+name = "Browser service worker data"
+bucket = "system"
+group = "Browsers"
+kind = "path"
+paths = [
+  "~/Library/Application Support/Google/Chrome*/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/BraveSoftware/Brave-Browser*/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/Microsoft Edge*/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/Arc/User Data/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/Dia/User Data/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/Vivaldi*/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/com.operasoftware.*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/net.imput.helium/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/Comet/*/Service Worker/{CacheStorage,ScriptCache}",
+  "~/Library/Application Support/{Chromium,Thorium,BrowserOS,Yandex/YandexBrowser}/*/Service Worker/{CacheStorage,ScriptCache}",
+]
+cost = "redownload"
+tier = "protected"
+tags = ["browsers", "chromium", "service-worker", "site-data", "needs-permission"]
+stacks = ["browsers", "macos"]
+description = "Service worker scripts and Cache API storage of the sites and web apps you use, in each browser profile. Browsers count it as site data: without its script a site loses its service worker and its push notifications, and Cache API storage can hold pages or media saved for offline."
+recommend = "Clear it per site in the browser's site data settings (chrome://settings/content/all in Chrome) for sites you no longer use, so the others keep their notifications."
 
 # ---------------------------------------------------------------------------
 # Firefox family
@@ -555,7 +582,7 @@ running_apps = ["firefox"]
 warm_days = 7
 tags = ["browsers", "firefox", "gecko", "cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Firefox's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Firefox's HTTP, startup and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.zen-cache"
@@ -589,7 +616,7 @@ running_apps = ["zen"]
 warm_days = 7
 tags = ["browsers", "zen", "gecko", "cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Zen's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Zen's HTTP, startup and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 [[rule]]
 id = "browser.firefox-forks-cache"
@@ -623,7 +650,7 @@ running_apps = ["librewolf", "waterfox", "floorp"]
 warm_days = 7
 tags = ["browsers", "gecko", "cache", "needs-permission"]
 stacks = ["browsers", "macos"]
-description = "Firefox fork's code, GPU, shader and service worker caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
+description = "Firefox fork's HTTP, startup and shader caches inside the browser profile. macOS protects browser profiles, so poo reads them only with Full Disk Access."
 
 # ---------------------------------------------------------------------------
 # WebKit browsers
