@@ -217,7 +217,8 @@ pub struct MenubarConfig {
     /// Show Poo in the menu bar. Off: Poo is a regular Dock app.
     pub show: bool,
     /// The status item: icon, free, not_in_use, percent_free, or several joined with `+`
-    /// ("free+not_in_use"). The icon always shows when there is no text.
+    /// ("free+not_in_use"). Default: the icon and the free space. The icon always shows when
+    /// there is no text.
     pub title: String,
     /// Tint the free space orange when it falls below `warn_below` (off by default: calm).
     pub warn: bool,
@@ -238,7 +239,7 @@ impl Default for MenubarConfig {
     fn default() -> Self {
         Self {
             show: true,
-            title: "icon".into(),
+            title: "icon+free".into(),
             warn: false,
             warn_below: "10%".into(),
             notify: false,
@@ -454,7 +455,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("hooks.notify", "Show a notification after a hook cleans something (default on)."),
     ("schedule", "Routine cleanups; manage with `poo schedule` (presets nightly, quick, guard, weekly)."),
     ("menubar.show", "Show Poo in the menu bar (default on). Off: Poo is a regular Dock app."),
-    ("menubar.title", "What the menu bar shows: icon | free | not_in_use | percent_free, or a mix joined with + (default icon)."),
+    ("menubar.title", "What the menu bar shows: icon | free | not_in_use | percent_free, or a mix joined with + (default icon+free)."),
     ("menubar.warn / menubar.warn_below", "Tint the menu bar number when free space is below this, \"10%\" or \"20G\" (default off, 10%)."),
     ("menubar.notify", "Notify once when free space falls below menubar.warn_below (default off)."),
     ("menubar.sections", "Panel sections in order: health, disk, areas, buckets, freed, schedules (default [areas])."),

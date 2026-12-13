@@ -122,7 +122,7 @@ final class MenubarTests: XCTestCase {
         XCTAssertEqual(m.sections, ["areas"])
         XCTAssertFalse(m.warn, "calm by default: no low-space tint")
         XCTAssertEqual(m.max_areas, 6)
-        XCTAssertEqual(MenubarSettings().parts, [.icon], "icon only by default")
+        XCTAssertEqual(MenubarSettings().parts, [.icon, .free], "icon and free space by default")
         XCTAssertFalse(m.shows(.disk))
     }
 
