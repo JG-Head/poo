@@ -145,7 +145,7 @@ fn write_all(list: &[Backup]) -> Result<()> {
 }
 
 fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    let out = crate::providers::git::command(Path::new(dir)).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 

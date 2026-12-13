@@ -327,12 +327,12 @@ pub fn check_fixtures(cat: &Catalog, dir: &Path) -> Vec<Finding> {
 
 /// Rule ids in rules/core at a git ref, for "what is new in this pull request".
 pub fn core_ids_at(repo: &Path, git_ref: &str) -> Result<HashSet<String>> {
-    let list = run_capture(&["git", "-C", &repo.to_string_lossy(), "ls-tree", "--name-only", git_ref, "rules/core/"], 20)
+    let list = crate::providers::git::git(repo, &["ls-tree", "--name-only", git_ref, "rules/core/"], 20)
         .context("git ls-tree failed (is the base ref fetched?)")?;
     let mut ids = HashSet::new();
     for file in list.lines().filter(|l| l.ends_with(".toml")) {
         let spec = format!("{}:{}", git_ref, file);
-        let text = run_capture(&["git", "-C", &repo.to_string_lossy(), "show", &spec], 20).unwrap_or_default();
+        let text = crate::providers::git::git(repo, &["show", &spec], 20).unwrap_or_default();
         if let Ok(m) = toml::from_str::<ModFile>(&text) {
             ids.extend(m.rule.into_iter().map(|r| r.id));
         }

@@ -499,8 +499,8 @@ fn still_matches(item: &Item, cat: &Catalog) -> Result<(), String> {
             return Err("no longer matches its rule".into());
         }
         if rule.ignored {
-            let ok = std::process::Command::new("git")
-                .args(["--no-optional-locks", "-C", &parent.to_string_lossy(), "check-ignore", "-q", &item.path])
+            let ok = git::command(parent)
+                .args(["--no-optional-locks", "check-ignore", "-q", &item.path])
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false);
@@ -744,7 +744,13 @@ fn registered_worktree(repo: &str, wt: &Path) -> Option<String> {
 }
 
 fn git_out(dir: &str, args: &[impl AsRef<OsStr>]) -> Result<String, String> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().map_err(|e| e.to_string())?;
+    let mut c = git::command(Path::new(dir));
+    c.args(args);
+    run_git(c)
+}
+
+fn run_git(mut c: std::process::Command) -> Result<String, String> {
+    let out = c.output().map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -1018,40 +1024,59 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     // 2. Re-check uncommitted work now. Build output poo knows about does not count.
     let artifacts = worktree_artifacts(item);
     let dirty = git::dirty_state(wt, &artifacts).ok_or("could not read git status")?;
+    // Files git hides from status and stash get their flags cleared until the worktree is
+    // gone; dropping this on any way out below sets them back.
+    let mut unhidden: Option<git::Unhidden> = None;
     if dirty.is_dirty() {
         if mode < RiskLevel::Force {
             return Err(format!("has uncommitted work ({}); needs --include-in-use, which stashes it first", dirty.summary()));
         }
         if cfgb.stash_dirty {
+            let dirty = if dirty.hidden.is_empty() {
+                dirty
+            } else {
+                unhidden = Some(git::unhide(wt, &dirty.hidden)?);
+                git::dirty_state(wt, &artifacts).ok_or("could not read git status")?
+            };
             // Stash only the real work, never untracked build output, into the stash every
-            // checkout of the repo shares.
-            let msg = format!("poo: {} {}", label, iso8601(now()));
-            let mut args: Vec<OsString> = vec![
-                "--literal-pathspecs".into(), "stash".into(), "push".into(), "--include-untracked".into(),
-                "-m".into(), msg.clone().into(), "--".into(),
-            ];
-            args.extend(dirty.modified.iter().cloned());
-            args.extend(dirty.untracked.iter().cloned());
-            git_out(&item.path, &args)?;
-            let again = git::dirty_state(wt, &artifacts).ok_or("could not read git status after stashing")?;
-            if again.is_dirty() {
-                return Err(format!("stashed, but work remains ({}); left the worktree in place", again.summary()));
+            // checkout of the repo shares. Without a path `stash push` would take everything.
+            if !dirty.has_stashable() {
+                if dirty.is_dirty() {
+                    return Err(format!("could not make git see its hidden edits ({}); left the worktree in place", dirty.summary()));
+                }
+                // The flagged files matched what git has after all: nothing to keep.
+            } else {
+                let msg = format!("poo: {} {}", label, iso8601(now()));
+                let mut args: Vec<OsString> = vec![
+                    "--literal-pathspecs".into(), "stash".into(), "push".into(), "--include-untracked".into(),
+                    "-m".into(), msg.clone().into(), "--".into(),
+                ];
+                args.extend(dirty.modified.iter().cloned());
+                args.extend(dirty.untracked.iter().cloned());
+                // stash rereads files through their clean filters: none the repository defines itself.
+                let mut stash = git::command_without_drivers(wt).ok_or("could not read the repository's git config")?;
+                stash.args(&args);
+                run_git(stash)?;
+                let again = git::dirty_state(wt, &artifacts).ok_or("could not read git status after stashing")?;
+                if again.is_dirty() {
+                    return Err(format!("stashed, but work remains ({}); left the worktree in place", again.summary()));
+                }
+                let b = crate::backup::record(crate::backup::Backup {
+                    id: String::new(),
+                    at: now(),
+                    kind: "stash".into(),
+                    label: label.clone(),
+                    source: item.path.clone(),
+                    item: Some(item.id.clone()),
+                    path: None,
+                    repo: Some(repo.clone()),
+                    r#ref: Some(msg.clone()),
+                    files: (dirty.modified.len() + dirty.untracked.len()) as u64,
+                    bytes: 0,
+                    exists: true,
+                }).map_err(|e| format!("could not record worktree stash: {}", e))?;
+                notes.push(format!("stashed uncommitted work as \"{}\" in {} (backup {})", msg, tilde(Path::new(&repo)), b.id));
             }
-            let b = crate::backup::record(crate::backup::Backup {
-                id: String::new(),
-                at: now(),
-                kind: "stash".into(),
-                label: label.clone(),
-                source: item.path.clone(),
-                item: Some(item.id.clone()),
-                path: None,
-                repo: Some(repo.clone()),
-                r#ref: Some(msg.clone()),
-                files: (dirty.modified.len() + dirty.untracked.len()) as u64,
-                bytes: 0,
-                exists: true,
-            }).map_err(|e| format!("could not record worktree stash: {}", e))?;
-            notes.push(format!("stashed uncommitted work as \"{}\" in {} (backup {})", msg, tilde(Path::new(&repo)), b.id));
         } else if mode < RiskLevel::Danger {
             return Err("has uncommitted work and backup.stash_dirty is off; needs --dangerously-include-protected, which discards it".into());
         } else {
@@ -1103,6 +1128,9 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
         };
     }
     notes.extend(erased);
+    if let Some(u) = unhidden.take() {
+        u.keep(); // its index went with the worktree
+    }
     let Some(staged) = staged else { return Ok(false) };
     match staged.commit(None) {
         Ok(grave) => {

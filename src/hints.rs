@@ -343,7 +343,8 @@ pub fn tracked(checkout: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(checkout) else { return true };
     let rel = rel.to_string_lossy().to_string();
     let rel = if rel.is_empty() { ".".to_string() } else { rel };
-    match crate::util::run_capture(&["git", "--no-optional-locks", "--literal-pathspecs", "-C", &checkout.to_string_lossy(), "ls-files", "-z", "--", &rel], 20) {
+    // Through poo's git, which runs nothing the repository's own config names.
+    match crate::providers::git::git(checkout, &["--literal-pathspecs", "ls-files", "-z", "--", &rel], 20) {
         Some(out) => !out.trim_matches('\0').trim().is_empty(),
         None => true,
     }

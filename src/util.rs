@@ -260,13 +260,22 @@ pub fn run_capture(cmd: &[&str], timeout_secs: u64) -> Option<String> {
 }
 
 pub(crate) fn run_capture_bytes(cmd: &[&str], timeout_secs: u64) -> Option<Vec<u8>> {
+    let mut command = std::process::Command::new(cmd.first()?);
+    command.args(&cmd[1..]).env("PATH", tool_path(cmd.first()?));
+    match run_command(command, timeout_secs)? {
+        (status, out) if status.success() => Some(out),
+        _ => None,
+    }
+}
+
+/// Runs a prepared command with a timeout: its exit status and stdout, whatever the status.
+/// None when it could not start, timed out or its output could not be read.
+pub(crate) fn run_command(mut command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>)> {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     // Its own process group, so a timeout also stops what it started.
-    let mut child = Command::new(cmd.first()?)
-        .args(&cmd[1..])
-        .env("PATH", tool_path(cmd.first()?))
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -281,10 +290,7 @@ pub(crate) fn run_capture_bytes(cmd: &[&str], timeout_secs: u64) -> Option<Vec<u
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     match wait_until(&mut child, deadline) {
-        Waited::Exited(status) => {
-            let out = finish_reading(&child, &rx, deadline);
-            if status.success() { out } else { None }
-        }
+        Waited::Exited(status) => finish_reading(&child, &rx, deadline).map(|out| (status, out)),
         Waited::TimedOut | Waited::Failed(_) => None,
     }
 }
