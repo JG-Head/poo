@@ -1,23 +1,35 @@
 import SwiftUI
 
-/// The menu bar panel: free space, one Clean button, the areas behind it on demand.
-/// `[menubar] sections` in config.toml adds or reorders the rest (growth, disk bar, buckets,
-/// freed this week, next auto-clean).
+/// The menu bar panel, top to bottom: system load (memory, CPU, GPU, battery), free space and
+/// what Poo can add to it, the areas ready to free with a tick each, the busiest apps, and one
+/// Free button. `[menubar] sections` in config.toml adds or reorders the middle (growth,
+/// buckets, freed this week, next auto-clean); the monitor and usage parts toggle in Settings.
 struct MenuBarView: View {
     @Environment(Store.self) private var store
     @Environment(Updater.self) private var updater
     @Environment(Navigation.self) private var nav
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @AppStorage("menuShowsMonitor") private var showsMonitor = true
+    @AppStorage("menuShowsUsage") private var showsUsage = true
+    @State private var monitor = SystemMonitor()
     private var config: MenubarSettings { store.menubar }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+            if showsMonitor {
+                SystemGauges(monitor: monitor)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+                Divider()
+            }
             if let r = store.report {
+                DiskSummary(report: r, onReview: { openReview() })
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 12)
+                    .zIndex(2)
                 if let s = store.menuSession {
                     Divider()
                     MenuCleaningView(session: s) {
@@ -30,20 +42,31 @@ struct MenuBarView: View {
                 ForEach(config.sections.compactMap(MenubarSettings.Section.init(rawValue:))) { sec in
                     section(sec, r)
                 }
-            } else if store.scanning {
-                Divider()
-                scanningView
             } else {
+                header
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
                 Divider()
-                VStack(spacing: 10) {
-                    Label(store.scanError == nil ? "No scan yet" : "The scan didn't finish",
-                          systemImage: store.scanError == nil ? "internaldrive" : "exclamationmark.triangle")
-                        .textStyle(.headline)
-                        .foregroundStyle(.secondary)
-                    Button("Scan Now") { Task { await store.scan() } }
-                        .buttonStyle(.borderedProminent)
+                if store.scanning {
+                    scanningView
+                } else {
+                    VStack(spacing: 10) {
+                        Label(store.scanError == nil ? "No scan yet" : "The scan didn't finish",
+                              systemImage: store.scanError == nil ? "internaldrive" : "exclamationmark.triangle")
+                            .textStyle(.headline)
+                            .foregroundStyle(.secondary)
+                        Button("Scan Now") { Task { await store.scan() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 110)
                 }
-                .frame(maxWidth: .infinity, minHeight: 110)
+            }
+            if showsUsage {
+                Divider()
+                UsageList(monitor: monitor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 10)
             }
             if let e = store.shownError {
                 Divider()
@@ -64,16 +87,23 @@ struct MenuBarView: View {
             Divider()
             footer
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
         }
-        .scaledFrame(width: 320)
+        .scaledFrame(width: 340)
         .overlay {
             if let s = store.menuSession, s.phase == .finished, !s.dryRun,
                (s.result?.freed_bytes ?? 0) > 0 {
                 ConfettiView().id(s.id)
             }
         }
-        .onAppear { store.live?.panelOpened() }
+        .onAppear {
+            store.live?.panelOpened()
+            if showsMonitor || showsUsage { monitor.start() }
+        }
+        .onDisappear { monitor.stop() }
+        .onChange(of: showsMonitor || showsUsage) { _, on in
+            if on { monitor.start() } else { monitor.stop() }
+        }
         .task {
             await store.loadLight()
             // `--preview-menu-cleaning`: show the panel's progress with a simulated clean (nothing
@@ -90,37 +120,14 @@ struct MenuBarView: View {
 
     // MARK: Header
 
-    /// Free space, and nothing else: the Clean button below says what Poo can add to it.
+    /// Before the first scan: just the name, and how low space is if macOS says so.
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            if let r = store.report {
-                Text(Fmt.bytes(r.disk.free))
-                    .textStyle(.title2, weight: .semibold)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(store.menubarWarns ? Color.orange : Color.primary)
-                    .animation(.default, value: r.disk.free)
-                Text("free of \(Fmt.bytes(r.disk.total))")
-                    .textStyle(.callout)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            } else {
-                Text("Poo").textStyle(.title2, weight: .semibold)
-            }
+            Text(verbatim: "Poo").textStyle(.title2, weight: .semibold)
             Spacer(minLength: 8)
-            switch store.spaceLevel {
-            case .critical: Text("Very low").textStyle(.caption, weight: .medium).foregroundStyle(.red)
-            case .low: Text("Low").textStyle(.caption, weight: .medium).foregroundStyle(.orange)
-            case .ok: EmptyView()
-            }
         }
         .contextMenu {
             Button("Open Poo") { open(.overview) }
-            Button("Copy Free Space") {
-                guard let r = store.report else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(String(localized: "\(Fmt.bytes(r.disk.free)) free of \(Fmt.bytes(r.disk.total))"), forType: .string)
-            }
         }
     }
 
@@ -135,25 +142,25 @@ struct MenuBarView: View {
                 .padding(.bottom, 8)
                 .padding(.top, -4)
         case .disk:
-            Divider()
-            DiskBreakdownBar(breakdown: DiskBreakdown(report: r), height: 6, onReview: { openReview() })
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .zIndex(2)
+            // The disk bar is part of the summary at the top.
+            EmptyView()
         case .areas:
             let areas = config.order(store.areas)
             if store.menuSession == nil {
-                AreaPicker(areas: areas, limit: max(config.max_areas, 1), disabled: store.busy,
-                           onReview: { openReview(areas: $0) },
-                           onClean: { quickClean(areas: $0) },
-                           onOpen: { a in
-                               nav.browse(bucket: a.bucket.id, group: a.group, statuses: [.notInUse])
-                               open(.browse)
-                           },
-                           onOpenAll: {
-                               nav.browse(statuses: [.notInUse])
-                               open(.browse)
-                           })
+                Divider()
+                ReclaimList(areas: areas, limit: max(config.max_areas, 1), disabled: store.busy,
+                            onReview: { openReview(areas: $0) },
+                            onOpen: { a in
+                                nav.browse(bucket: a.bucket.id, group: a.group, statuses: [.notInUse])
+                                open(.browse)
+                            },
+                            onOpenAll: {
+                                nav.browse(statuses: [.notInUse])
+                                open(.browse)
+                            })
+                    .padding(.horizontal, 5)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
             }
             if store.menuSession == nil, store.spaceLevel != .ok, let extra = inUseExtra(r) {
                 Button {
@@ -229,15 +236,56 @@ struct MenuBarView: View {
             .frame(height: 230)
     }
 
+    /// How fresh the scan is, the quiet controls, and the one action: free what's ticked.
     private var footer: some View {
+        VStack(spacing: 10) {
+            if store.report != nil, store.menuSession == nil, config.shows(.areas) {
+                freeButton
+            }
+            footerControls
+        }
+    }
+
+    /// Cleans the ticked areas right away: only what nothing uses, and only what needs no
+    /// review. Anything else goes through the window's review (see `quickClean`).
+    private var freeButton: some View {
+        let areas = config.order(store.areas)
+        let limit = max(config.max_areas, 1)
+        let selected = ReclaimList.selected(areas, limit: limit, excluded: store.menuExcludedAreas)
+        let total = selected.reduce(0) { $0 + $1.reclaim }
+        return Button {
+            quickClean(areas: selected.count == areas.count ? nil : Set(selected.map(\.id)))
+        } label: {
+            Text(total > 0 ? "Free \(Fmt.bytes(total))" : areas.isEmpty ? "Nothing to Free" : "Pick What to Free")
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(store.busy || total == 0)
+        .animation(.snappy, value: total)
+        .help("Cleans right away. Only items nothing is using, and only what's safe without a review.")
+    }
+
+    private var footerControls: some View {
         HStack(spacing: 10) {
+            if let r = store.report {
+                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    Text(store.refreshing || store.scanning ? "Analyzing…" : "Analyzed \(FreshnessLabel.age(r.scannedAt, now: ctx.date))")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .textStyle(.caption)
+            }
+            refreshButton
+            Spacer()
             Button("Open Poo") { open(.overview) }
                 .keyboardShortcut("o")
             UpdateButton(compact: true)
                 .labelStyle(.titleAndIcon)
                 .tint(.accentColor)
-            Spacer()
-            refreshButton
             Menu {
                 Section("Poo \(AboutPanel.version)") {
                     Button("About Poo") { AboutPanel.show() }

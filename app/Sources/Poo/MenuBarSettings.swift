@@ -5,6 +5,8 @@ import SwiftUI
 struct MenuBarSettingsView: View {
     @Environment(Store.self) private var store
     @AppStorage("showInMenuBar") private var showInMenuBar = true
+    @AppStorage("menuShowsMonitor") private var showsMonitor = true
+    @AppStorage("menuShowsUsage") private var showsUsage = true
 
     private static let thresholds = ["5%", "10%", "15%", "20%", "10G", "20G", "50G"]
 
@@ -53,6 +55,16 @@ struct MenuBarSettingsView: View {
                     get: { cfg.notify },
                     set: { on in Task { await store.setMenubar("notify", on ? "true" : "false") { $0.notify = on } } }
                 ))
+            }
+            Section {
+                Toggle("Memory, CPU, GPU and battery", isOn: $showsMonitor)
+                Toggle("Apps using the most", isOn: $showsUsage)
+            } header: {
+                Text("System monitor")
+            } footer: {
+                Text("Measured only while the panel is open.")
+                    .textStyle(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section {
                 List {
