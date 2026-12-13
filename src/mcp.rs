@@ -646,6 +646,15 @@ fn error_json(msg: &str) -> Value {
 }
 
 pub fn serve() -> Result<()> {
+    // The agent went away while poo was answering: the session is over, not an error
+    // (it was reported as one, POO-18).
+    match serve_until_closed() {
+        Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe) => Ok(()),
+        r => r,
+    }
+}
+
+fn serve_until_closed() -> Result<()> {
     // A broken config must not kill the server: report it on each call and retry the load.
     // The config as it was when loaded: the app, the CLI or a person editing config.toml can
     // change it while the server runs (safety lists, hints.enabled), so a call after that
