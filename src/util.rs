@@ -400,7 +400,15 @@ pub fn run_probe(argv: &[String], stdin: Option<&[u8]>, timeout_secs: u64) -> Pr
     // The same tool, wherever poo was started from: a full PATH, and the home folder as the
     // working folder (the app and launchd start in /, where pnpm looks for a store on the
     // read-only system volume).
-    let program = which(bin).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
+    let name = Path::new(bin).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
+    // The scan keeps the full path; a tool that moved since (nvm or fnm switched versions)
+    // is looked up again by name.
+    let moved = Path::new(bin).is_absolute() && !Path::new(bin).is_file();
+    let found = which(bin).or_else(|| moved.then(|| which(&name)).flatten());
+    if moved && found.is_none() {
+        return Probe::Unknown(format!("`{}` is no longer where the scan found it, and is not installed elsewhere; scan again", name));
+    }
+    let program = found.map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
     let spawned = Command::new(&program)
         .args(&argv[1..])
         .env("PATH", tool_path(&program))
@@ -412,8 +420,8 @@ pub fn run_probe(argv: &[String], stdin: Option<&[u8]>, timeout_secs: u64) -> Pr
         .spawn();
     let mut child = match spawned {
         Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Probe::Unknown(format!("`{}` is not installed", bin)),
-        Err(e) => return Probe::Unknown(format!("`{}` did not start: {}", bin, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Probe::Unknown(format!("`{}` is not installed", name)),
+        Err(e) => return Probe::Unknown(format!("`{}` did not start: {}", name, e)),
     };
     if let (Some(data), Some(mut s)) = (stdin, child.stdin.take()) {
         let data = data.to_vec();
@@ -447,7 +455,7 @@ pub fn run_probe(argv: &[String], stdin: Option<&[u8]>, timeout_secs: u64) -> Pr
             let line = last(&err).or_else(|| last(&out)).unwrap_or_default().chars().take(300).collect::<String>();
             if status.success() { Probe::Yes } else { Probe::No(line) }
         }
-        Waited::TimedOut => Probe::Unknown(format!("`{}` did not answer within {}s", argv.join(" "), timeout_secs.max(1))),
+        Waited::TimedOut => Probe::Unknown(format!("`{}` did not answer within {}s", shown_command(argv), timeout_secs.max(1))),
         Waited::Failed(e) => Probe::Unknown(e),
     }
 }
@@ -459,17 +467,53 @@ pub fn tool_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = [
         ".cargo/bin", ".local/bin", ".bun/bin", ".volta/bin", ".deno/bin", "go/bin", "Library/pnpm",
         ".local/share/pnpm", ".local/share/mise/shims", ".asdf/shims", ".pyenv/shims", ".rbenv/shims",
-        ".nix-profile/bin", ".orbstack/bin", ".docker/bin",
+        ".nix-profile/bin", ".orbstack/bin", ".docker/bin", ".ghcup/bin", ".juliaup/bin", ".nodenv/shims",
+        ".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin",
     ]
     .iter()
     .map(|d| h.join(d))
     .collect();
+    v.extend(nvm_default_bin(&h));
     v.extend(
         ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/nix/var/nix/profiles/default/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             .iter()
             .map(PathBuf::from),
     );
     v
+}
+
+/// The `bin` folder of nvm's default node: the version `~/.nvm/alias/default` names when it
+/// is installed as such, else the newest installed one. nvm adds it to PATH only in a shell.
+fn nvm_default_bin(home: &Path) -> Option<PathBuf> {
+    let versions = home.join(".nvm/versions/node");
+    let named = std::fs::read_to_string(home.join(".nvm/alias/default")).ok().map(|s| s.trim().to_string());
+    if let Some(n) = named.filter(|n| !n.is_empty() && !n.contains('/')) {
+        for d in [n.clone(), format!("v{}", n.trim_start_matches('v'))] {
+            let bin = versions.join(d).join("bin");
+            if bin.join("node").is_file() {
+                return Some(bin);
+            }
+        }
+    }
+    let key = |n: &str| n.trim_start_matches('v').split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    std::fs::read_dir(&versions)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| versions.join(n).join("bin/node").is_file())
+        .max_by_key(|n| key(n))
+        .map(|n| versions.join(n).join("bin"))
+}
+
+/// A command for messages: the tool's name, not the full path the scan found it at.
+pub fn shown_command(argv: &[String]) -> String {
+    let mut v = argv.to_vec();
+    if let Some(first) = v.first_mut() {
+        if let Some(n) = Path::new(first.as_str()).file_name() {
+            *first = n.to_string_lossy().to_string();
+        }
+    }
+    v.join(" ")
 }
 
 pub fn which(bin: &str) -> Option<PathBuf> {
@@ -487,6 +531,14 @@ pub fn tool_path(program: &str) -> std::ffi::OsString {
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(dir) = Path::new(program).parent().filter(|d| d.is_absolute()) {
         dirs.push(dir.to_path_buf());
+    }
+    // A tool linked from elsewhere into a node install (<prefix>/lib/node_modules/...) runs
+    // with that install's node, as it does in the shell that installed it.
+    if let Ok(real) = std::fs::canonicalize(program) {
+        let real = real.to_string_lossy().to_string();
+        if let Some((prefix, _)) = real.split_once("/lib/node_modules/") {
+            dirs.push(PathBuf::from(prefix).join("bin"));
+        }
     }
     dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     dirs.extend(tool_dirs());

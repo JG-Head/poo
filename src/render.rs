@@ -410,7 +410,7 @@ pub fn item_detail(i: &Item, rule: Option<&crate::catalog::Rule>) {
         kv(&st, k, &v.to_string().trim_matches('"').to_string());
     }
     let action = match i.action.kind {
-        ActionKind::Command => format!("runs `{}`", i.action.command.clone().unwrap_or_default().join(" ")),
+        ActionKind::Command => format!("runs `{}`", crate::util::shown_command(&i.action.command.clone().unwrap_or_default())),
         ActionKind::WorktreeRemove => "git worktree remove (refuses uncommitted changes)".into(),
         ActionKind::Delete => "delete".into(),
         ActionKind::Trash => "move to Trash".into(),

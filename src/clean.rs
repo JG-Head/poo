@@ -1285,13 +1285,7 @@ pub fn command_argv(item: &Item) -> Option<Vec<String>> {
 
 /// A command for messages: the tool's name, not its full path.
 fn shown(argv: &[String]) -> String {
-    let mut v = argv.to_vec();
-    if let Some(first) = v.first_mut() {
-        if let Some(n) = Path::new(first.as_str()).file_name() {
-            *first = n.to_string_lossy().to_string();
-        }
-    }
-    v.join(" ")
+    crate::util::shown_command(argv)
 }
 
 /// What an item's `measure` hint says to look at: its folder's size, or free disk space.

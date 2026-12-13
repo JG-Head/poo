@@ -1791,7 +1791,8 @@ fn build_report(
         // clean started from the app or a schedule (with a minimal PATH) runs the same one.
         // A tool that is not there leaves the item shown but not cleanable.
         if action_kind == ActionKind::Command {
-            if let Some(argv) = command.as_mut() {
+            // A program named by placeholder ({path}/bin/clean) is known only at clean time.
+            if let Some(argv) = command.as_mut().filter(|a| !a.first().is_some_and(|p| p.contains('{'))) {
                 match crate::util::which(&argv[0]) {
                     Some(bin) => argv[0] = bin.to_string_lossy().to_string(),
                     None => {

@@ -677,7 +677,7 @@ pub fn item_lines(i: &Item, app: &App, w: usize, th: &Theme) -> Vec<Line<'static
         lines.push(Line::from(vec![Span::styled("↺ ", th.good()), Span::styled(g.clone(), th.dim())]));
     }
     let action = if i.report_only { "none; manage it in its app".into() } else { match i.action.kind {
-        ActionKind::Command => format!("runs `{}`", i.action.command.clone().unwrap_or_default().join(" ")),
+        ActionKind::Command => format!("runs `{}`", crate::util::shown_command(&i.action.command.clone().unwrap_or_default())),
         ActionKind::WorktreeRemove => "git worktree remove".into(),
         ActionKind::Delete => "delete".into(),
         ActionKind::Trash => "move to Trash".into(),
