@@ -14,17 +14,103 @@ struct MenuBarView: View {
     @AppStorage("menuShowsUsage") private var showsUsage = true
     @AppStorage(AIUsageMonitor.enabledKey) private var showsAI = true
     @State private var monitor = SystemMonitor()
+    @State private var topHeight: CGFloat = 0
+    @State private var middleHeight: CGFloat?
+    @State private var bottomHeight: CGFloat = 0
     private var config: MenubarSettings { store.menubar }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsMonitor {
-                SystemGauges(monitor: monitor, ai: showsAI ? AIUsageMonitor.shared.accounts : nil)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
-                Divider()
+                VStack(spacing: 0) {
+                    SystemGauges(monitor: monitor, ai: showsAI ? AIUsageMonitor.shared.accounts : nil)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 12)
+                        .padding(.bottom, 10)
+                    Divider()
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topHeight = $0 }
             }
+            // Everything between the gauges and the footer scrolls once the panel would be taller
+            // than the screen it opens on; until then it is as tall as its content.
+            ScrollView(.vertical) {
+                middle
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { middleHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: middleHeight.map { min($0, maxMiddleHeight) })
+            VStack(alignment: .leading, spacing: 0) {
+                if let e = store.shownError {
+                    Divider()
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Text(e).lineLimit(2).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { store.dismissErrors() } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Dismiss")
+                    }
+                    .textStyle(.caption)
+                    .foregroundStyle(.secondary)
+                    .help(e)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                }
+                Divider()
+                footer
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
+        }
+        .scaledFrame(width: 340)
+        .overlay {
+            if let s = store.menuSession, s.phase == .finished, !s.dryRun,
+               (s.result?.freed_bytes ?? 0) > 0 {
+                ConfettiView().id(s.id)
+            }
+        }
+        .onAppear {
+            store.live?.panelOpened()
+            if showsMonitor || showsUsage { monitor.start() }
+            if showsUsage { ProcessAdvisor.shared.start() }
+            if showsAI { AIUsageMonitor.shared.panelOpened() }
+        }
+        .onDisappear {
+            monitor.stop()
+            ProcessAdvisor.shared.stop()
+        }
+        .onChange(of: showsMonitor || showsUsage) { _, on in
+            if on { monitor.start() } else { monitor.stop() }
+        }
+        .onChange(of: showsUsage) { _, on in
+            if on { ProcessAdvisor.shared.start() } else { ProcessAdvisor.shared.stop() }
+        }
+        .task {
+            await store.loadLight()
+            // `--preview-menu-cleaning`: show the panel's progress with a simulated clean (nothing
+            // is deleted); `=freed` finishes it as a real clean would, with some still erasing.
+            let args = CommandLine.arguments
+            if args.contains(where: { $0.hasPrefix("--preview-menu-cleaning") }), store.menuSession == nil, let r = store.report {
+                let items = r.items.filter { $0.status == .notInUse }.sorted { $0.total_bytes > $1.total_bytes }
+                let s = CleanSession.fake(items: items, freeBefore: r.disk.free, speed: 0.3)
+                if args.contains("--preview-menu-cleaning=freed") { s.dryRun = false }
+                store.menuSession = s
+            }
+        }
+    }
+
+    /// How tall the scrolling middle may get: the visible height of the screen under the pointer
+    /// (where a menu bar panel opens), less the gauges, the footer and a small gap.
+    private var maxMiddleHeight: CGFloat {
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        let visible = screen?.visibleFrame.height ?? 800
+        return max(visible - topHeight - bottomHeight - 12, 200)
+    }
+
+    /// The disk summary, the sections, usage and AI limits: the part of the panel that scrolls.
+    private var middle: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let r = store.report {
                 DiskSummary(report: r, onReview: { openReview() })
                     .padding(.horizontal, 14)
@@ -74,61 +160,6 @@ struct MenuBarView: View {
                 AIUsageSection(monitor: AIUsageMonitor.shared)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 10)
-            }
-            if let e = store.shownError {
-                Divider()
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                    Text(e).lineLimit(2).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { store.dismissErrors() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Dismiss")
-                }
-                .textStyle(.caption)
-                .foregroundStyle(.secondary)
-                .help(e)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-            }
-            Divider()
-            footer
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-        }
-        .scaledFrame(width: 340)
-        .overlay {
-            if let s = store.menuSession, s.phase == .finished, !s.dryRun,
-               (s.result?.freed_bytes ?? 0) > 0 {
-                ConfettiView().id(s.id)
-            }
-        }
-        .onAppear {
-            store.live?.panelOpened()
-            if showsMonitor || showsUsage { monitor.start() }
-            if showsUsage { ProcessAdvisor.shared.start() }
-            if showsAI { AIUsageMonitor.shared.panelOpened() }
-        }
-        .onDisappear {
-            monitor.stop()
-            ProcessAdvisor.shared.stop()
-        }
-        .onChange(of: showsMonitor || showsUsage) { _, on in
-            if on { monitor.start() } else { monitor.stop() }
-        }
-        .onChange(of: showsUsage) { _, on in
-            if on { ProcessAdvisor.shared.start() } else { ProcessAdvisor.shared.stop() }
-        }
-        .task {
-            await store.loadLight()
-            // `--preview-menu-cleaning`: show the panel's progress with a simulated clean (nothing
-            // is deleted); `=freed` finishes it as a real clean would, with some still erasing.
-            let args = CommandLine.arguments
-            if args.contains(where: { $0.hasPrefix("--preview-menu-cleaning") }), store.menuSession == nil, let r = store.report {
-                let items = r.items.filter { $0.status == .notInUse }.sorted { $0.total_bytes > $1.total_bytes }
-                let s = CleanSession.fake(items: items, freeBefore: r.disk.free, speed: 0.3)
-                if args.contains("--preview-menu-cleaning=freed") { s.dryRun = false }
-                store.menuSession = s
             }
         }
     }
