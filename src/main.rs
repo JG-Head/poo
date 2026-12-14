@@ -403,6 +403,17 @@ enum Cmd {
         #[arg(long = "keep-path")]
         keep_paths: Vec<String>,
     },
+    /// Apps you have not opened in a while, with what they keep in ~/Library.
+    Apps {
+        #[command(subcommand)]
+        cmd: Option<AppsCmd>,
+        /// Unused for at least this many days.
+        #[arg(long, default_value_t = 90)]
+        days: i64,
+        /// Every installed app, used or not.
+        #[arg(long)]
+        all: bool,
+    },
     /// Processes worth closing: idle build daemons, dev servers left running, runaway loops.
     Procs {
         #[command(subcommand)]
@@ -412,6 +423,23 @@ enum Cmd {
     Doctor,
     /// Empty leftovers from interrupted deletes.
     Gc,
+}
+
+#[derive(Subcommand)]
+enum AppsCmd {
+    /// Move an app and its ~/Library leftovers to the Trash (put them back from there).
+    Uninstall {
+        /// The app, e.g. /Applications/Foo.app.
+        path: std::path::PathBuf,
+        /// Leave its data (Application Support, its container) where it is.
+        #[arg(long)]
+        keep_data: bool,
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2108,6 +2136,46 @@ fn real_main(cli: Cli) -> R {
                 },
             )?;
         }
+        Cmd::Apps { cmd: None, days, all } => {
+            let list = poo::apps::list((!all).then_some(days));
+            if out.json {
+                emit(&out, &json!({ "apps": list, "days": if all { None } else { Some(days) } }));
+            } else if list.is_empty() {
+                println!("No app has gone unused for {} days.", days);
+            } else {
+                for a in list {
+                    let when = a.unused_days.map(|d| format!("unused {} days", d)).unwrap_or_else(|| "never seen used".into());
+                    println!("{:>9}  {:<32} {}{}", bytes(a.bytes + a.leftovers_bytes), a.name, when,
+                             if a.leftovers_bytes > 0 { format!(", {} in ~/Library", bytes(a.leftovers_bytes)) } else { String::new() });
+                }
+            }
+        }
+        Cmd::Apps { cmd: Some(AppsCmd::Uninstall { path, keep_data, dry_run, yes }), .. } => {
+            let preview = poo::apps::uninstall(&path, keep_data, true).map_err(|e| CliError::new("refused", 1, e))?;
+            if !dry_run && !yes {
+                let question = format!("Move {} and {} more ({}) to the Trash?", preview.app, preview.trashed.len().saturating_sub(1), bytes(preview.bytes));
+                if out.json || !confirm(&question) {
+                    if out.json {
+                        return Err(CliError::new("needs_approval", 5, format!("uninstalling {} needs confirmation", preview.app))
+                            .hint("pass --yes after the user agreed").into());
+                    }
+                    println!("Nothing moved.");
+                    return Ok(());
+                }
+            }
+            let r = if dry_run { preview } else { poo::apps::uninstall(&path, keep_data, false).map_err(|e| CliError::new("failed", 1, e))? };
+            if out.json {
+                emit(&out, &json!(r));
+            } else {
+                for t in &r.trashed {
+                    println!("{} {}", if r.dry_run { "would trash" } else { "trashed" }, t);
+                }
+                for k in &r.skipped {
+                    println!("skipped {}: {}", k.path, k.error);
+                }
+                println!("{} {} ({}).", if r.dry_run { "Would move" } else { "Moved" }, r.app, bytes(r.bytes));
+            }
+        }
         Cmd::Procs { cmd } => match cmd.unwrap_or(ProcsCmd::Ls) {
             ProcsCmd::Ls => {
                 let list = poo::idle::suggest(std::time::Duration::from_millis(1000));
@@ -2690,7 +2758,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
 /// `poo --help` lists commands by what you want to do instead of one long list. Every
 /// visible subcommand must appear in exactly one group (a test checks).
 const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "history"]),
+    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
     ("Agents", &["mcp", "integration", "prompt", "ask", "hint"]),

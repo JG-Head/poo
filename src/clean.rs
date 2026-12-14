@@ -708,7 +708,7 @@ fn trash_dir_for(p: &Path) -> PathBuf {
     root.join(".Trashes").join(unsafe { libc::getuid() }.to_string())
 }
 
-fn trash_path(p: &Path) -> Result<(), String> {
+pub(crate) fn trash_path(p: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(GONE.into()),
         _ => {}

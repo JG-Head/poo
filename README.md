@@ -157,6 +157,8 @@ poo clean <id>... | --plan stale [--dry-run] [--trash]
 poo free 30G                least-regret items until 30 GB are free
 poo growth                  what grew, and when the disk fills
 poo procs                   idle build daemons, dev servers and loops worth closing
+poo apps                    apps not opened in 90 days, with what they keep in ~/Library
+poo apps uninstall <app>    move an app and its leftovers to the Trash (--keep-data)
 poo rules explain <path>    which rule matches and why
 ```
 

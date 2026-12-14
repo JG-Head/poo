@@ -240,6 +240,11 @@ pub fn suggest(sample: Duration) -> Vec<Suggestion> {
     out
 }
 
+/// Executables of the user's running processes.
+pub fn running_exes() -> Vec<PathBuf> {
+    os::snapshot().unwrap_or_default().into_iter().map(|s| s.exe).filter(|e| !e.as_os_str().is_empty()).collect()
+}
+
 /// Ask one process to stop (SIGTERM). Only the user's own, never macOS's, and only while
 /// `started` still matches, so a pid the system gave to another process is left alone.
 pub fn quit(pid: i32, started: u64) -> Result<(), String> {
