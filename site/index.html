@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Poo: get your disk back</title>
-<meta name="description" content="Poo finds build output, DerivedData, caches, simulators and agent worktrees nothing is using, and frees the space safely. Free macOS menu bar app, CLI and MCP server.">
-<meta property="og:title" content="Poo: get your disk back">
-<meta property="og:description" content="Build output, DerivedData, caches, simulators and agent worktrees, freed safely. Free macOS menu bar app, CLI and MCP server.">
-<meta property="og:image" content="https://poo.morajabi.com/images/og.png">
+<title>Poo · Never worry about your disk space</title>
+<meta name="description" content="Poo cleans up old git worktrees, duplicate builds, stale caches and simulators. Run it from your Mac’s menu bar or give Claude Code and Codex the CLI or MCP server.">
+<meta property="og:title" content="Poo · Never worry about your disk space">
+<meta property="og:description" content="Keep your agents building when disk space runs low. Poo finds old worktrees and duplicate builds, checks what’s in use and backs up worktrees before removing them.">
+<meta property="og:image" content="https://poo.morajabi.com/images/og.png?v=4">
 <meta property="og:url" content="https://poo.morajabi.com/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://poo.morajabi.com/images/og.png">
+<meta name="twitter:image" content="https://poo.morajabi.com/images/og.png?v=4">
 <link rel="icon" type="image/png" href="images/favicon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="site.css">
-<script src="cleanup.js" defer></script>
+<link rel="stylesheet" href="site.css?v=18">
+<script src="cleanup.js?v=17" defer></script>
 <style>
   @font-face {
     font-family: Allo;
@@ -84,6 +84,9 @@
 </style>
 </head>
 <body>
+  <canvas class="wash" aria-hidden="true"></canvas>
+  <img class="touch-vacuum" src="images/cleaner.svg" alt="" draggable="false" hidden>
+  <img class="touch-soap" src="images/brush.svg" alt="" draggable="false" hidden>
   <div class="chorus" aria-hidden="true"></div>
   <div class="shower" aria-hidden="true"></div>
   <div class="inferno" aria-hidden="true"></div>
@@ -169,7 +172,6 @@
   <header>
     <a class="brand" href="./" aria-label="Poo"><img src="images/icon.png" alt="" width="44" height="44"></a>
     <nav>
-      <a href="https://github.com/morajabi/poo#readme">Docs</a>
       <a href="https://github.com/morajabi/poo" class="github" aria-label="GitHub">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.25.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.53-1.35-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.03 1.77 2.72 1.26 3.38.96.11-.75.41-1.27.74-1.56-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.46-2.31 1.2-3.12-.12-.29-.52-1.47.12-3.07 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.8 0c2.22-1.5 3.2-1.19 3.2-1.19.64 1.6.24 2.78.12 3.07.75.81 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
       </a>
@@ -178,16 +180,18 @@
 
   <main>
   <section class="intro">
-    <h1><b>Get</b> <b>your</b> <b>disk</b> <b>back</b><span>.</span></h1>
-    <p class="summary">Poo finds the <strong class="build">build output</strong>, <strong class="cache">caches</strong>, <strong class="sim">simulators</strong> and <strong class="trees">agent worktrees</strong> nothing is using, and frees them safely.</p>
+    <div class="intro-copy">
+      <h1><b>Never</b> <b>worry</b> <b>about</b> <b>your</b> <b>disk space</b></h1>
+      <p class="summary"><span class="hero-copy">Poo makes room for your coding agents by clearing out duplicate builds, stale caches, old simulators and unused git worktrees.</span></p>
+    </div>
     <div class="actions">
       <a class="primary" href="https://github.com/morajabi/poo/releases/latest/download/Poo.app.zip">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1 5.7c-2.1-.16-3.5 1.14-4.56 1.14-1.05 0-2.43-1.1-4.15-1.07C4.3 5.84 2 9.52 2.94 14.5c.69 3.66 3.7 8.48 5.91 8.42 1.43-.04 1.88-.89 3.88-.89 1.97 0 2.37.89 3.92.85 2.25-.05 4.31-4.08 4.92-5.99-3.94-1.66-4.83-6.4-.96-9.1a4.94 4.94 0 0 0-3.51-2.09ZM17 .54c-2.76.22-5.04 2.77-4.73 5.37C14.97 6.09 17.22 3.54 17 .54Z"/></svg>
-        Download for macOS
+        Get the Mac app
       </a>
       <button class="secondary" aria-controls="terminal" aria-expanded="false">
         <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
-        Install via CLI
+        Install the CLI
       </button>
       <div id="terminal" hidden>
         <div class="cherub" hidden aria-hidden="true">
@@ -211,7 +215,7 @@
             </g>
           </svg>
         </div>
-        <button class="cli" aria-label="Copy the CLI install command">
+        <button class="cli" aria-label="Copy the Poo CLI install command">
           <code>curl -fsSL <span>poo.morajabi.com/install | sh</span></code>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a1 1 0 0 0-1-1H6a3 3 0 0 0-3 3v8a1 1 0 0 0 1 1h1"/>
@@ -225,13 +229,13 @@
         </button>
       </div>
     </div>
-    <p class="availability">Free &amp; open source <span>·</span> macOS 15+</p>
+    <p class="availability"><span class="hero-copy">Free and open source <span>·</span> macOS 15+</span></p>
   </section>
 
-  <section class="bench" aria-label="Interactive disk cleanup demo">
+  <section class="bench" aria-label="Try cleaning up a Mac">
     <img class="tools" src="images/tools.svg" alt="">
     <div class="instruments">
-      <span class="guide" id="guide">Drag to clean!
+      <span class="guide" id="guide">Drag to clean
         <svg viewBox="0 0 86 42" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 5C0 34 40 39 46 18C50 4 27 8 40 24Q51 37 82 25m-12-5 13 5-9 11"/>
         </svg>
@@ -310,7 +314,7 @@
         <button id="audio" aria-label="Sound effects" aria-pressed="true" title="Mute sound effects">
           <svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m16 9 6 6m-6 0 6-6"/></svg>
         </button>
-        <button id="replay" aria-label="Reset cleanup demo" title="Reset cleanup demo"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1.4 7"/></svg></button>
+        <button id="replay" aria-label="Start the cleanup over" title="Start the cleanup over"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1.4 7"/></svg></button>
       </div>
     </div>
     <div class="machine cleanup-zone" aria-describedby="guide" role="group" aria-label="Clean the inside of the MacBook">
@@ -322,19 +326,32 @@
       </svg>
       <div class="fan left"></div><div class="fan right"></div>
       <div class="mess"></div>
-      <div class="cleaner" aria-hidden="true"><img src="images/cleaner.svg" alt="" draggable="false"></div>
     </div>
     <div class="readout" role="status"></div>
   </section>
 
   <section id="how">
     <div class="story">
-      <h2>How it works</h2>
-    <p>On a developer Mac the space doesn't go to photos. It goes to DerivedData, Rust <code>target</code> folders, <code>node_modules</code>, simulator runtimes and the worktrees your coding agents leave behind, each with its own copy of everything.</p>
-    <p>Poo knows about 650 of these places. It checks what's running, what you touched recently and what has uncommitted work, then cleans only what nothing is using. You review every clean, and worktrees are backed up first.</p>
-    <p>It lives in your menu bar, runs in your terminal, and gives your agent an MCP server, so Claude Code or Codex can check your disk and clean with you.</p>
+      <div class="story-heading">
+        <h2>Why I built Poo</h2>
+        <button type="button" class="founder" aria-label="Replay the pop on Mo Rajabi’s head">
+          <img src="images/mo-rajabi.png" width="54" height="54" alt="Mo Rajabi">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <use href="#pile"/>
+            <g fill="#281622">
+              <ellipse cx="36" cy="63" rx="5" ry="6.5"/>
+              <ellipse cx="64" cy="63" rx="5" ry="6.5"/>
+              <path d="M43 72Q50 81 57 72" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </button>
+        <button type="button" class="play-pop" hidden>Play sound</button>
+      </div>
+      <p>My agents kept getting stuck halfway through a task because my MacBook was out of space. <span class="underlined">Meanwhile, I had 50 GB of old worktrees and duplicate builds just sitting there.</span></p>
+      <p>For months I’d ask Claude or Codex to free up some space. It worked. I just got tired of asking.</p>
+      <p>So I built Poo. It checks what’s running and backs up worktrees before removing them. Now I can pick what to clean from my menu bar, let my agents use the CLI, or have Poo clean up when space runs low.</p>
     </div>
-  <div class="product" aria-label="Poo's menu bar panel. Press Clean to see it work.">
+  <div class="product" aria-label="Try Poo’s menu bar app with sample data.">
     <div class="menubar" aria-hidden="true">
       <div class="menus"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span></div>
       <div class="extras">
@@ -355,7 +372,7 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6.3"/><circle cx="5.2" cy="8" r=".7" fill="currentColor"/><circle cx="8" cy="8" r=".7" fill="currentColor"/><circle cx="10.8" cy="8" r=".7" fill="currentColor"/></svg>
       </div>
     </div>
-    <span class="try" id="try">Try it: press Clean</span>
+    <span class="try" id="try">Press Clean to try it</span>
   </div>
 
   </section>
@@ -363,13 +380,12 @@
 
   <footer id="footer">
     <span>Poo<span id="version"></span></span>
-    <a href="https://github.com/morajabi/poo#readme">Docs</a>
+    <a href="https://github.com/morajabi/poo#readme">Guide</a>
     <a href="https://github.com/morajabi/poo/releases">Releases</a>
-    <a href="https://github.com/morajabi/poo/issues">Feedback</a>
+    <a href="https://github.com/morajabi/poo/issues">Issues</a>
     <a href="https://github.com/morajabi/poo">GitHub</a>
     <div class="scatter cleanup-zone" tabindex="-1" role="group" aria-label="Wash the Poos with soap">
       <div class="mess"></div>
-      <div class="cleaner" aria-hidden="true"><img src="images/brush.svg" alt="" draggable="false"></div>
     </div>
   </footer>
 </div>
@@ -433,7 +449,7 @@
   });
   function reset() {
     state = "idle"; setFree(FREE); fill.style.width = "0"; label.textContent = "Clean 28.4 GB…";
-    tryEl.textContent = "Try it: press Clean";
+    tryEl.textContent = "Press Clean to try it";
     Array.prototype.forEach.call(rowsEl.children, function (r) { r.classList.remove("done", "going"); });
   }
 
@@ -469,7 +485,7 @@
     try {
       await navigator.clipboard.writeText(command.textContent);
       if (terminal.hidden || id !== copyId) return;
-      hint.textContent = "✓ Copied";
+      hint.textContent = "✓ Command copied";
       copyCLI.dispatchEvent(new Event("copied"));
       hintTimer = setTimeout(dismissCopy, 2650);
     } catch {

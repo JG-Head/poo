@@ -198,7 +198,7 @@
 
   // A filtered rush of air under the pointer and a different pitched bubble
   // on each pickup. Start the audio context only from a user gesture.
-  let context, output, motor, noise;
+  let context, output, noise, motor;
   function soundContext() {
     if (audio.getAttribute("aria-pressed") === "false" || !window.AudioContext) return;
     if (!context) {
@@ -206,7 +206,7 @@
       output = context.createGain();
       output.connect(context.destination);
     }
-    if (context.state === "suspended") context.resume();
+    if (context.state === "suspended" || context.state === "interrupted") context.resume().catch(() => {});
     return context;
   }
 
@@ -224,6 +224,7 @@
   const choir = new Audio("audio/choir.mp3");
   choir.preload = "auto";
   choir.volume = .61;
+  const strokes = new Set();
   let nextStroke = 0, forward = false;
   function brush() {
     const ctx = soundContext();
@@ -241,6 +242,8 @@
     const level = ctx.createGain();
     level.gain.setValueCurveAtTime(new Float32Array([0,.052,.14,.092,.125,.074,.086,.042,.026,0]), now, .142);
     source.connect(bristles).connect(level).connect(output);
+    strokes.add(source);
+    source.onended = () => strokes.delete(source);
     source.start(now, Math.random() * .8, .15);
   }
 
@@ -314,7 +317,7 @@
   }
 
   // Keep the cap down long enough to see even on a quick tap.
-  for (const control of document.querySelectorAll("a, button")) {
+  for (const control of document.querySelectorAll("a, button:not(.founder, .play-pop)")) {
     let timer;
     function press() {
       clickSound();
@@ -364,6 +367,67 @@
   }, {threshold: .4});
   reveal.observe(document.querySelector(".product"));
 
+  // One syllable from the dancing chorus, pitched down into a short boop.
+  const boopFile = fetch("audio/low-boop.wav")
+    .then(response => response.ok ? response.arrayBuffer() : null)
+    .catch(() => null);
+  const playPop = document.querySelector(".play-pop");
+  let boop;
+  async function hatSound() {
+    if (document.hidden) return;
+    const ctx = soundContext();
+    if (!ctx) return;
+    boop ??= boopFile.then(bytes => bytes && ctx.decodeAudioData(bytes)).catch(() => null);
+    const buffer = await boop;
+    if (document.hidden || audio.getAttribute("aria-pressed") === "false") return;
+    // On a scroll-only visit the browser can block audio until a tap.
+    if (ctx.state !== "running" || !buffer) {
+      playPop.hidden = false;
+      return;
+    }
+    playPop.hidden = true;
+    const source = ctx.createBufferSource();
+    const volume = ctx.createGain();
+    volume.gain.value = 1.45;
+    source.buffer = buffer;
+    source.connect(volume).connect(output);
+    source.start();
+  }
+
+  // Start audio from a gesture. A blocked autoplay must not queue a late sound.
+  for (const event of ["pointerdown", "touchend", "keydown"]) {
+    window.addEventListener(event, soundContext, { once: true, passive: true });
+  }
+  const heading = document.querySelector(".story-heading");
+  const founder = heading.querySelector(".founder");
+  let popTimer, replayingPop = false;
+  function armPop(delay) {
+    clearTimeout(popTimer);
+    heading.classList.remove("popped");
+    popTimer = setTimeout(() => {
+      heading.classList.add("popped");
+      if (reduced.matches) hatSound();
+      else popTimer = setTimeout(hatSound, 270);
+    }, delay);
+  }
+  founder.onclick = playPop.onclick = () => {
+    soundContext();
+    replayingPop = true;
+    armPop(120);
+  };
+  const storyReveal = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        if (!replayingPop) armPop(1000);
+      } else {
+        replayingPop = false;
+        clearTimeout(popTimer);
+        heading.classList.remove("popped");
+      }
+    }
+  });
+  storyReveal.observe(heading);
+
   const scale = [392, 440, 494, 523, 587, 659, 784];
   document.querySelector("#clean").addEventListener("cleanstep", e => {
     if (e.detail === scale.length) [523, 659, 784, 1047].forEach((hz, i) => bell(hz, i * .075));
@@ -376,7 +440,7 @@
     audio.title = enabled ? "Mute sound effects" : "Enable sound effects";
     if (output) output.gain.setTargetAtTime(enabled ? 1 : 0, context.currentTime, .008);
     if (enabled) note(430, 800);
-    else { choir.pause(); song.pause(); }
+    else { playPop.hidden = true; choir.pause(); song.pause(); }
   };
 
   // An angel keeps the original silhouette. The brown target can then
@@ -1245,9 +1309,204 @@
     else react("wink", 420);
   }
 
+  // Soft white strokes accumulate on a page-sized layer behind the content.
+  // Half resolution is enough for the feathered edge, even on Retina displays.
+  const wash = document.querySelector(".wash");
+  const paint = wash.getContext("2d");
+  let lastDab;
+  function sizeWash() {
+    const width = Math.ceil(wash.clientWidth / 2);
+    const height = Math.ceil(wash.clientHeight / 2);
+    if (!paint || !width || !height || (wash.width === width && wash.height === height)) return;
+    const saved = document.createElement("canvas");
+    saved.width = wash.width;
+    saved.height = wash.height;
+    saved.getContext("2d").drawImage(wash, 0, 0);
+    wash.width = width;
+    wash.height = height;
+    paint.drawImage(saved, 0, 0, width, height);
+    lastDab = null;
+  }
+  sizeWash();
+  new ResizeObserver(sizeWash).observe(wash);
+
+  // Space dabs by distance so a stationary brush only makes bubbles.
+  function whiten(x, y) {
+    if (!paint) return;
+    const radius = innerWidth < 600 ? 21 : 30;
+    x = (x + scrollX) / 2;
+    y = (y + scrollY) / 2;
+    if (!lastDab) {
+      lastDab = { x, y };
+      return;
+    }
+    const dx = x - lastDab.x, dy = y - lastDab.y;
+    const distance = Math.hypot(dx, dy);
+    const step = radius * .36;
+    for (let d = step; d <= distance; d += step) {
+      lastDab.x += dx * step / distance;
+      lastDab.y += dy * step / distance;
+      const { x: cx, y: cy } = lastDab;
+      if (distance > step * 2 && surfaceAt(cx * 2 - scrollX, cy * 2 - scrollY).tool !== soap) continue;
+      const fade = paint.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      // Accumulate alpha only. Repeated translucent white gradients can
+      // introduce gray specks from rounding in premultiplied RGB.
+      fade.addColorStop(0, "rgba(0,0,0,.07)");
+      fade.addColorStop(.42, "rgba(0,0,0,.055)");
+      fade.addColorStop(.76, "rgba(0,0,0,.016)");
+      fade.addColorStop(1, "transparent");
+      paint.fillStyle = fade;
+      paint.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    }
+  }
+
+  // Use the actual surface under the tip, including during touch capture.
+  const soap = document.querySelector(".touch-soap");
+  const nozzle = document.querySelector(".touch-vacuum");
+  const zones = new Map();
+  let heldPointer = null, scrubTimer, tipX, tipY, tool, activeZone;
+  let pressTime, lastSoapTip, exitAnimation;
+  // A native cursor changes instantly. Animate a non-interactive copy at its
+  // last position outside the text, with the bristles as the pivot.
+  function leaveSoap() {
+    if (!lastSoapTip) return;
+    const { x, y, mouse } = lastSoapTip;
+    lastSoapTip = null;
+    if (reduced.matches) return;
+    const ghost = document.createElement("img");
+    ghost.src = soap.src;
+    ghost.alt = "";
+    ghost.className = "retiring-soap";
+    ghost.style.width = mouse ? "108px" : "70px";
+    ghost.style.left = x - (mouse ? 24 : 15) + "px";
+    ghost.style.top = y - (mouse ? 76 : 49) + "px";
+    document.body.append(ghost);
+    exitAnimation = ghost.animate([
+      { transform: "scale(1)", opacity: 1 },
+      { transform: "scale(.8) rotate(-8deg)", opacity: .8, offset: .32 },
+      { transform: "scale(.05) rotate(16deg)", opacity: 0 }
+    ], {duration: 175, easing: "ease-out"});
+    exitAnimation.onfinish = exitAnimation.oncancel = () => ghost.remove();
+  }
+  function soapTip(e, nextTool) {
+    if (nextTool === soap) {
+      if (!lastSoapTip) exitAnimation?.cancel();
+      lastSoapTip = { x: e.clientX, y: e.clientY, mouse: e.pointerType === "mouse" };
+    } else if (!nextTool) leaveSoap();
+    else lastSoapTip = null;
+  }
+  function surfaceAt(x, y) {
+    const target = document.elementFromPoint(x, y);
+    const zone = target?.closest(".cleanup-zone");
+    if (zone) return { zone, tool: zone === machine ? nozzle : soap };
+    const text = !target || target.closest(".intro-copy, .actions, .hero-copy, .story, .product, footer > span, button, a");
+    return { zone: null, tool: text ? null : soap };
+  }
+  function clearTool() {
+    clearTimeout(scrubTimer);
+    lastDab = null;
+    motor?.();
+    for (const stroke of strokes) stroke.stop();
+    nextStroke = 0;
+    document.querySelectorAll(".bubble").forEach(bubble => bubble.remove());
+    soap.hidden = nozzle.hidden = true;
+    tool = null;
+  }
+  function trackBrush(e, initial = false) {
+    tipX = e.clientX;
+    tipY = e.clientY;
+    const surface = surfaceAt(tipX, tipY);
+    soapTip(e, surface.tool);
+    if (activeZone !== surface.zone) {
+      zones.get(activeZone)?.endStroke();
+      activeZone = surface.zone;
+    }
+    if (surface.tool !== tool) {
+      clearTool();
+      tool = surface.tool;
+      if (tool === nozzle) vacuum();
+      else if (tool === soap) {
+        if (initial && !activeZone) scrubTimer = setTimeout(scrub, 160);
+        else scrub();
+      }
+    }
+    if (!tool) return;
+    if (tool === soap) whiten(tipX, tipY);
+    if (e.pointerType !== "mouse") {
+      tool.hidden = false;
+      const offset = tool === nozzle ? "translate(-13%,-83%)" : "translate(-22%,-70%)";
+      tool.style.transform = `translate3d(${tipX}px,${tipY}px,0) ${offset}`;
+    }
+    zones.get(activeZone)?.sweep(e);
+  }
+  function scrub() {
+    brush();
+    const bubble = document.createElement("span");
+    bubble.className = "bubble";
+    bubble.setAttribute("aria-hidden", "true");
+    bubble.style.left = tipX - 8 + (Math.random() - .5) * 18 + "px";
+    bubble.style.top = tipY - 8 + (Math.random() - .5) * 10 + "px";
+    document.body.append(bubble);
+    const drift = (Math.random() - .5) * 46;
+    const size = .5 + Math.random() * .75;
+    const frames = reduced.matches ? [{ opacity: .8 }, { opacity: 0 }] : [
+      { transform: "scale(.25)", opacity: .75 },
+      { transform: `translate(${drift*.35}px,-13px) scale(${size})`, opacity: 1, offset: .35 },
+      { transform: `translate(${drift}px,-46px) scale(.35)`, opacity: 0 }
+    ];
+    bubble.animate(frames, reduced.matches ? 250 : 530).onfinish = () => bubble.remove();
+    scrubTimer = setTimeout(scrub, 68);
+  }
+  function stopScrubbing() {
+    if (heldPointer === null) return;
+    if (!soap.hidden) leaveSoap();
+    zones.get(activeZone)?.endStroke();
+    activeZone = null;
+    heldPointer = null;
+    document.documentElement.classList.remove("scrubbing");
+    clearTool();
+  }
+  window.addEventListener("pointerdown", e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    stopScrubbing();
+    const surface = surfaceAt(e.clientX, e.clientY);
+    if (!surface.tool) return;
+    if (e.pointerType === "mouse") e.preventDefault();
+    document.documentElement.classList.add("scrubbing");
+    heldPointer = e.pointerId;
+    pressTime = e.timeStamp;
+    if (surface.zone) clickSound();
+    trackBrush(e, true);
+  }, { capture: true });
+  window.addEventListener("pointermove", e => {
+    if (heldPointer === null && e.pointerType === "mouse" && !e.buttons) {
+      soapTip(e, surfaceAt(e.clientX, e.clientY).tool);
+      return;
+    }
+    if (e.pointerId !== heldPointer) return;
+    if (!(e.buttons & 1)) return stopScrubbing();
+    trackBrush(e);
+  }, { capture: true, passive: true });
+  // Ordinary swipes still scroll. After a deliberate hold, keep the stroke
+  // active across text and the laptop until the finger lifts.
+  window.addEventListener("touchmove", e => {
+    if (heldPointer !== null && e.touches.length === 1 && e.cancelable && e.timeStamp - pressTime >= 160) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+  for (const name of ["pointerup", "pointercancel"]) {
+    window.addEventListener(name, e => {
+      if (e.pointerId === heldPointer) stopScrubbing();
+    }, true);
+  }
+  window.addEventListener("blur", stopScrubbing);
+  window.addEventListener("scroll", stopScrubbing, { passive: true });
+  document.addEventListener("visibilitychange", stopScrubbing);
+  document.addEventListener("dragstart", stopScrubbing);
+  document.documentElement.addEventListener("pointerleave", stopScrubbing);
+
   function setupZone(zone, spots) {
     const mess = zone.querySelector(".mess");
-    const cleaner = zone.querySelector(".cleaner");
     const fans = zone.querySelectorAll(".fan");
     const isFooter = zone.classList.contains("scatter");
     const targets = [];
@@ -1258,7 +1517,7 @@
         zone.prepend(lane);
       }
     }
-    let pointer = null, previous, bounds, refillTimer, score = 0;
+    let previous, bounds, refillTimer, score = 0;
 
     function update(spot) {
       const remaining = targets.filter(t => !t.parked && !t.button.disabled);
@@ -1377,11 +1636,11 @@
       }
     }
 
-    // Reuse the trail nodes. Each bubble or star fades before the next pass.
-    const trail = Array.from({ length: 10 }, () => {
+    // The laptop scatters stars behind the vacuum.
+    const trail = isFooter ? [] : Array.from({ length: 10 }, () => {
       const star = document.createElement("span");
-      star.className = isFooter ? "bubble" : "spark";
-      if (!isFooter) star.textContent = "✦";
+      star.className = "spark";
+      star.textContent = "✦";
       star.setAttribute("aria-hidden", "true");
       zone.append(star);
       return star;
@@ -1397,19 +1656,12 @@
       }
     }
     function sweep(e) {
+      if (zone.classList.contains("won")) return;
       if (!bounds) measure();
       const box = bounds;
       const x = e.clientX - box.left, y = e.clientY - box.top;
-      if (isFooter) brush();
-      if (isFooter && e.pointerType !== "mouse") {
-        cleaner.style.transform = `translate3d(${x}px,${y}px,0) translate(-20%,-70%)`;
-      } else if (e.pointerType !== "mouse") {
-        const cx = Math.max(0, Math.min(box.width, x));
-        const cy = Math.max(0, Math.min(box.height, y));
-        cleaner.style.transform = `translate3d(${cx}px,${cy}px,0) translate(-13%,-83%)`;
-      }
-
-      if (!reduced.matches && previous && (isFooter || (x >= 0 && x <= box.width && y >= 0 && y <= box.height)) && e.timeStamp - lastSpark > 45) {
+      if (!isFooter && !reduced.matches && previous && x >= 0 && x <= box.width &&
+          y >= 0 && y <= box.height && e.timeStamp - lastSpark > 45) {
         lastSpark = e.timeStamp;
         const position = `translate3d(${x}px,${y}px,0)`;
         trail[starIndex].animate([
@@ -1431,22 +1683,9 @@
       });
     }
     function stop() {
-      motor?.();
-      pointer = null;
       previous = null;
-      zone.classList.remove("sweeping", "tracking");
-      cleaner.removeAttribute("style");
     }
-    zone.onpointerdown = e => {
-      if (!e.isPrimary || e.button !== 0 || zone.classList.contains("won")) return;
-      measure();
-      zone.setPointerCapture(e.pointerId);
-      pointer = e.pointerId;
-      if (e.pointerType !== "mouse") zone.classList.add("tracking", "sweeping");
-      clickSound();
-      if (!isFooter) vacuum();
-      sweep(e);
-    };
+    zones.set(zone, { sweep, endStroke: stop });
     if (!isFooter) {
       zone.onpointerleave = () => gaze.style.removeProperty("transform");
     }
@@ -1458,10 +1697,6 @@
         const y = Math.max(0, Math.min(1, (e.clientY - bounds.top) / bounds.height));
         gaze.style.transform = `translate(${4*x}px, ${2*y}px)`;
       }
-      if (pointer === e.pointerId) sweep(e);
-    };
-    zone.onlostpointercapture = e => {
-      if (e.pointerId === pointer) stop();
     };
     function invalidateBounds() {
       bounds = previous = null;
@@ -1486,5 +1721,7 @@
     stopSong();
     resetLaptop();
     resetFooter();
+    paint?.clearRect(0, 0, wash.width, wash.height);
+    lastDab = null;
   };
 })();
