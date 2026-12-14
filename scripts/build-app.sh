@@ -113,6 +113,7 @@ $LOCALIZATIONS
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
+  <key>PooNotifyCommand</key><true/>
 $SPARKLE_KEYS
 </dict>
 </plist>

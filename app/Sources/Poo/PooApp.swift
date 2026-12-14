@@ -11,6 +11,7 @@ struct PooApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
+        NotifyCommand.runIfAsked()
         let store = Store()
         let updater = Updater()
         // A downloaded update relaunches Poo only while nothing scans or cleans, the

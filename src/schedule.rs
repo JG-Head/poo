@@ -356,13 +356,71 @@ pub fn sync_agent(cfg: &Config) -> Result<Option<String>> {
     }
 }
 
+/// Posts a notification as Poo.app when it is installed, so it carries Poo's icon; osascript
+/// (shown as Script Editor) only when there is no app to post it.
 pub fn notify(title: &str, body: &str) {
+    // The app answered (posted, or notifications for Poo are off or got no answer): off is
+    // the user's choice in System Settings, not a reason to post as Script Editor instead.
+    if app_binary().is_some_and(|app| notify_via_app(&app, title, body)) {
+        return;
+    }
     let script = format!(
         "display notification \"{}\" with title \"{}\"",
         body.replace('\\', "").replace('"', "'"),
         title.replace('"', "'")
     );
     let _ = std::process::Command::new("osascript").args(["-e", &script]).output();
+}
+
+/// Poo.app's executable: the app this CLI is bundled in, else one in an Applications folder.
+/// Only an app whose Info.plist says it takes `--notify`: an older one would start a second
+/// copy of itself instead.
+fn app_binary() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok());
+    let bundled = exe.as_deref().and_then(app_of_bundled_cli);
+    let installed = [PathBuf::from("/Applications"), crate::util::home().join("Applications")].map(|d| d.join("Poo.app"));
+    bundled.into_iter().chain(installed).find(|app| takes_notify(app)).map(|app| app.join("Contents/MacOS/Poo"))
+}
+
+fn takes_notify(app: &std::path::Path) -> bool {
+    app.join("Contents/MacOS/Poo").is_file()
+        && plist::Value::from_file(app.join("Contents/Info.plist"))
+            .ok()
+            .and_then(|v| v.as_dictionary()?.get("PooNotifyCommand")?.as_boolean())
+            .unwrap_or(false)
+}
+
+/// `<X>.app/Contents/Resources/bin/poo` -> `<X>.app`.
+fn app_of_bundled_cli(exe: &std::path::Path) -> Option<PathBuf> {
+    let app = exe.parent()?.parent()?.parent()?.parent()?;
+    (exe.parent()?.ends_with("Contents/Resources/bin") && app.extension().is_some_and(|e| e == "app")).then(|| app.to_path_buf())
+}
+
+/// Runs `Poo --notify`, which posts and exits (see app/Sources/Poo/NotifyCommand.swift).
+/// False when the app could not run or say what happened, so the caller can fall back.
+fn notify_via_app(app: &std::path::Path, title: &str, body: &str) -> bool {
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new(app)
+        .args(["--notify", title, body])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return matches!(status.code(), Some(0 | 2 | 3)),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
 }
 
 fn log_line(line: &str) {
@@ -630,4 +688,31 @@ pub fn tick() -> Result<Vec<(String, RunRecord)>> {
     }
     save_state(&state);
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn bundled_cli_finds_its_app() {
+        assert_eq!(app_of_bundled_cli(Path::new("/Applications/Poo.app/Contents/Resources/bin/poo")), Some(PathBuf::from("/Applications/Poo.app")));
+        assert_eq!(app_of_bundled_cli(Path::new("/Users/x/.local/bin/poo")), None);
+        assert_eq!(app_of_bundled_cli(Path::new("/opt/Contents/Resources/bin/poo")), None);
+    }
+
+    #[test]
+    fn app_without_marker_is_not_used() {
+        let dir = std::env::temp_dir().join(format!("poo-notify-{}", std::process::id()));
+        let app = dir.join("Poo.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/Poo"), "").unwrap();
+        let plist = |extra: &str| format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>com.morajabi.poo</string>{}</dict></plist>", extra);
+        std::fs::write(app.join("Contents/Info.plist"), plist("")).unwrap();
+        assert!(!takes_notify(&app));
+        std::fs::write(app.join("Contents/Info.plist"), plist("<key>PooNotifyCommand</key><true/>")).unwrap();
+        assert!(takes_notify(&app));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
