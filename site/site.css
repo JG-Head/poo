@@ -145,7 +145,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   font-size: 14px; font-weight: 600; pointer-events: none;
 }
 
-.bench { position: relative; margin: 0 auto; width: min(100%, 910px); isolation: isolate }
+.bench { position: relative; margin: clamp(12px, 2.2vh, 24px) auto 0; width: min(100%, 910px); isolation: isolate }
 .bench::before {
   content: ""; position: absolute; z-index: -1; inset: -2% -15% -12%; pointer-events: none;
   background: radial-gradient(#dccec1 1px, transparent 1.2px) center / 18px 18px;
@@ -159,9 +159,12 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   .tools { display: none }
   .bench::before { inset-inline: -22px }
 }
-.instruments, .controls { display: flex; align-items: center; gap: 8px }
-.instruments { position: relative; justify-content: space-between; padding: 0 1.8%; height: 60px }
-.guide { position: relative; font: 23px/1 Kalam, cursive; transform: rotate(-7deg) translate(-14px,-2px) }
+.instruments {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  gap: 8px; padding: 0 1.8%; height: 60px;
+}
+.controls { display: flex; justify-self: end; gap: 8px }
+.guide { justify-self: start; position: relative; font: 23px/1 Kalam, cursive; transform: rotate(-7deg) translate(-14px,-2px) }
 .guide svg { width: 66px; position: absolute; left: 100%; top: 38%; transform: rotate(26deg) }
 .controls svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
 #audio[aria-pressed=true] .off, #audio[aria-pressed=false] .on { display: none }
@@ -169,7 +172,6 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .health {
   --lamp: #ffa45c;
   position: relative; display: flex; align-items: center; gap: 8px;
-  width: fit-content; margin: 19px auto 0;
 }
 .disk-button { position: relative; display: flex; border-radius: 12px; touch-action: manipulation }
 .gift {
@@ -210,6 +212,17 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   .instruments .guide { font-size: 18px }
   .disk { width: 52px }
   .controls { gap: 6px }
+}
+@media (max-width: 540px) {
+  .instruments { grid-template-columns: 1fr auto auto; padding: 0; gap: 10px }
+  .instruments .guide { font-size: 16px; text-align: center }
+  .health { gap: 4px }
+  .disk { width: 46px }
+  .meter { width: clamp(80px, 28vw, 140px); height: 18px; gap: 1px; padding: 2px }
+}
+@media (max-width: 365px) {
+  .instruments .guide { max-width: 56px }
+  .instruments { gap: 6px }
 }
 .cleanup-zone {
   position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -328,7 +341,6 @@ footer .scatter {
   .shell { padding: 0 24px }
   #how { display: block; max-width: 620px; margin: auto; padding-top: 60px }
   .product { margin-top: 32px }
-  .instruments { margin-top: 8px }
   .guide { transform: rotate(-5deg) translateY(-5px) }
 }
 @media (max-width: 720px) {

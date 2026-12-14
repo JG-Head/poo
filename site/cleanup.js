@@ -728,7 +728,7 @@
         if (!bounds) measure();
         const x = Math.max(-1, Math.min(1, (e.clientX - bounds.left) / bounds.width * 2 - 1));
         const y = Math.max(0, Math.min(1, (e.clientY - bounds.top) / bounds.height));
-        gaze.style.transform = `translate(${4*x}px, ${2*y-2}px)`;
+        gaze.style.transform = `translate(${4*x}px, ${2*y}px)`;
       }
       if (pointer === e.pointerId) sweep(e);
     };
