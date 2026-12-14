@@ -1,0 +1,586 @@
+(() => {
+  const audio = document.querySelector("#audio");
+  const replay = document.querySelector("#replay");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const readout = document.querySelector(".readout");
+
+  // Extrude rounded cross sections along local Z. Native links and buttons
+  // retain their focus, accessible names and original event handlers.
+  for (const key of document.querySelectorAll(".actions > *, .controls button")) {
+    const body = document.createElement("span");
+    const face = document.createElement("span");
+    body.className = "key-body";
+    face.className = "key-face";
+    face.append(...key.childNodes);
+    const depth = parseInt(getComputedStyle(key).getPropertyValue("--depth"), 10);
+    for (let z = 1; z < depth; z++) {
+      const layer = document.createElement("i");
+      layer.style.transform = "translateZ(" + z + "px)";
+      body.append(layer);
+    }
+    body.append(face);
+    key.classList.add("key");
+    key.append(body);
+    key.onpointermove = e => {
+      if (reduced.matches || e.pointerType !== "mouse") return;
+      const lean = (e.offsetX / key.clientWidth - .5) * 12;
+      body.style.setProperty("--lean", lean + "deg");
+    };
+  }
+
+  // Percent coordinates on the illustrated chassis. Sizes are demo GB in tenths.
+  const laptop = [
+    { x: 5, y: 11, width: 15, size: 12, name: "top left splatter" },
+    { x: 18.6, y: 34, width: 14, size: 84, name: "left fan", fan: 0, shape: "pile", mood: "smile" },
+    { x: 35, y: 76, width: 10, size: 31, name: "left battery", shape: "drop", mood: "angry" },
+    { x: 6, y: 87, width: 12, size: 7, name: "bottom left splatter" },
+    { x: 50, y: 50, width: 12, size: 68, name: "SSD", shape: "puff", mood: "surprised" },
+    { x: 94, y: 12, width: 13, size: 9, name: "top right splatter" },
+    { x: 81.5, y: 34, width: 12, size: 39, name: "right fan", fan: 1, shape: "curl", mood: "angry" },
+    { x: 65, y: 77, width: 8.5, size: 22, name: "right battery", shape: "pile", mood: "laugh" },
+    { x: 94, y: 88, width: 16, size: 12, name: "bottom right splatter" }
+  ];
+  // A loose mound. Pack each row edge to edge, varying the silhouettes
+  // and widths without making the navigation participate in the layout.
+  const scatter = [
+    ["curl", "laugh", 73], ["drop", "smile", 47], ["pile", "angry", 99],
+    ["puff", "surprised", 65], ["curl", "smile", 85], ["pile", "laugh", 48],
+    ["drop", "angry", 62], ["pile", "smile", 78], ["puff", "laugh", 90],
+    ["curl", "angry", 66], ["drop", "surprised", 43], ["pile", "smile", 91],
+    ["curl", "laugh", 59], ["pile", "surprised", 76], ["puff", "angry", 58],
+    ["curl", "smile", 79], ["drop", "laugh", 55], ["pile", "smile", 81],
+    ["puff", "angry", 61], ["curl", "surprised", 92], ["pile", "laugh", 65],
+    ["drop", "smile", 48], ["pile", "angry", 82], ["curl", "laugh", 58]
+  ].map(([shape, mood, width]) => ({shape, mood, width}));
+
+  function packFooter(zone, targets, addTarget) {
+    const width = zone.clientWidth;
+    const wide = matchMedia("(min-width: 941px)").matches;
+    const available = (document.documentElement.clientWidth - width) / 2;
+    const inset = wide ? 0 : 36;
+    const inner = width - inset * 2;
+    const bottom = zone.clientHeight - 12;
+    const storyTop = document.querySelector(".story p:last-child").getBoundingClientRect().top;
+    const top = wide ? Math.max(-215, storyTop - zone.getBoundingClientRect().top) : 75;
+
+    function place(target, x, y, size) {
+      const {button} = target;
+      target.parked = false;
+      button.hidden = button.disabled;
+      button.style.left = x + "px";
+      button.style.top = y + "px";
+      button.style.width = size + "px";
+    }
+
+    function row(start, end, center, span, base) {
+      const items = targets.slice(start, end);
+      const scale = span / items.reduce((sum, item) => sum + item.spot.width, 0);
+      let x = center - span / 2;
+      for (const item of items) {
+        const size = item.spot.width * scale;
+        place(item, x + size / 2, base - size * .43, size);
+        x += size;
+      }
+    }
+    // On laptop-width screens the gutters are too thin for a bank.
+    // Round the bottom corners into one shallow U below the links.
+    if (wide && available < 150) {
+      const corner = Math.min(available - 5, 62);
+      const inset = width * .116;
+      const start = Math.min(100, available * .53);
+      const arc = [
+        [-start + 3, 16, corner * .83],
+        [-start, 50, corner * .78],
+        [-start + 1, 84, corner * .74],
+        [-start * .42, 122, 42],
+        [inset * .23, 145, inset * .47],
+        [inset * .7, 165, inset * .57]
+      ];
+      for (const [side, lane] of [...zone.querySelectorAll(".side-lane")].entries()) {
+        const x0 = side ? width : -available;
+        lane.style.cssText = `left:${x0}px;top:0;width:${available}px;height:${bottom}px`;
+        arc.forEach(([x, y, size], i) => {
+          place(targets[side * 6 + i], side ? width - x : x, y, size);
+        });
+      }
+      row(12, 24, width / 2, width - 2 * inset, 206);
+      for (const target of targets.slice(12, 24)) {
+        const style = target.button.style;
+        const distance = (parseFloat(style.left) - width / 2) / (width / 2);
+        style.top = parseFloat(style.top) - 20 * distance ** 2 + "px";
+      }
+      // Keep the curve as the top edge of a second, tightly packed row.
+      // Its base reaches into the corners without moving the link row.
+      let used = scatter.length;
+      function extra() {
+        if (!targets[used]) addTarget(scatter[(used * 7 + 3) % scatter.length], used);
+        return targets[used++];
+      }
+      const span = width + 2 * available - 12;
+      const columns = Math.round(span / 66);
+      const first = used;
+      for (let i = 0; i < columns; i++) extra();
+      row(first, used, width / 2, span, bottom);
+      for (let side = 0; side < 2; side++) {
+        const corner = (x, y, size) => place(extra(), side ? width - x : x, y, size);
+        const outer = -available + 5;
+        const inner = inset * .43;
+        const n = Math.max(2, Math.round((inner - outer) / 47));
+        const step = (inner - outer) / n;
+        for (let i = 0; i < n; i++) {
+          corner(outer + step * (i + .5), 192 - 9 * Math.cos(i * Math.PI / n), step);
+        }
+        corner(outer + 17, 147, 34);
+        if (available > 80) corner(-available * .42, 157, 44);
+        if (available > 108) {
+          for (let i = 0; i < 3; i++) corner(outer + 21, 54 + i * 32, 38);
+        }
+      }
+      for (const target of targets.slice(used)) {
+        target.parked = target.button.hidden = true;
+      }
+      return;
+    }
+    if (wide) {
+      row(0, 16, width / 2, width, bottom);
+      row(16, 24, width * .394, width * .51, bottom - width * .054);
+    } else if (width >= 540) {
+      row(0, 13, width / 2, inner, bottom);
+      row(13, 24, inset + inner * .47, inner * .84, bottom - width * .067);
+    } else {
+      row(0, 9, width / 2, inner, bottom);
+      row(9, 17, inset + inner * .47, inner * .89, bottom - width * .094);
+      row(17, 24, inset + inner * .54, inner * .77, bottom - width * .19);
+    }
+
+    // Use the actual gutters. Grow the banks outwards on large displays,
+    // and leave a narrow trail on screens without room for a second column.
+    const gutter = wide ? Math.min(available - 13, 420) : inset;
+    const layers = wide ? Math.round((bottom - top) / Math.min(60, gutter * .9)) : width < 540 ? 4 : 3;
+    const step = (bottom - top) / layers;
+    let index = scatter.length;
+    const lanes = zone.querySelectorAll(".side-lane");
+    for (let side = 0; side < 2; side++) {
+      const edge = wide ? -gutter - 9 : 0;
+      const start = side ? width - edge - gutter : edge;
+      lanes[side].style.cssText = `left:${start}px;top:${top}px;width:${gutter}px;height:${bottom-top}px`;
+      for (let layer = 0; layer < layers; layer++) {
+        const slope = layer / (layers - 1);
+        const span = Math.max(Math.min(gutter, 58), gutter * (1 - slope ** 1.55 * .6));
+        const count = Math.max(1, Math.round(span / (layer % 2 === side ? 69 : 80)));
+        const weights = [];
+        for (let j = 0; j < count; j++) {
+          const variant = scatter[((index + j) * 5 + 1) % scatter.length];
+          if (!targets[index + j]) addTarget(variant, index + j);
+          weights.push(variant.width + 46);
+        }
+        const scale = span / weights.reduce((a, b) => a + b);
+        let offset = 0;
+        for (const weight of weights) {
+          const cell = weight * scale;
+          const size = Math.min(cell, step * (count === 1 ? .52 + weight / 230 : 1.55));
+          const x = edge + offset + cell / 2;
+          const y = bottom - layer * step - size * .43;
+          place(targets[index++], side ? width - x : x, y, size);
+          offset += cell;
+        }
+      }
+    }
+    // Preserve the collected state across resizes.
+    for (; index < targets.length; index++) {
+      targets[index].parked = true;
+      targets[index].button.hidden = true;
+    }
+  }
+
+  const eyes = '<g class="eyes"><ellipse cx="36" cy="63" rx="5" ry="6.5"/><ellipse cx="64" cy="63" rx="5" ry="6.5"/><g fill="white"><circle cx="37.5" cy="61" r="1.8"/><circle cx="65.5" cy="61" r="1.8"/></g></g>';
+  const faces = {
+    smile: eyes + '<path d="M44 72Q50 79 56 72" fill="none" stroke="#281622" stroke-width="3.5" stroke-linecap="round"/>',
+    laugh: '<path d="M30 65Q36 54 42 65M58 65Q64 54 70 65" stroke="#281622" stroke-linecap="round" stroke-width="4" fill="none"/><path d="M42 69H58C57 82 43 82 42 69"/>',
+    surprised: eyes + '<ellipse cx="50" cy="73" rx="4.3" ry="5"/>',
+    angry: eyes + '<path d="M27 53L43 59M73 53L57 59M43 76Q50 68 57 76" fill="none" stroke="#26121b" stroke-width="4.8" stroke-linecap="round"/><path d="M70 28l-1 6-6 1m12-5v6l6 1m-18 4 6-1 1 6m6 0-1-5 5-1" stroke="var(--temper, #ff7052)" stroke-width="3" stroke-linecap="round" fill="none"/>'
+  };
+
+  // A filtered rush of air under the pointer and a different pitched bubble
+  // on each pickup. Start the audio context only from a user gesture.
+  let context, output, motor, noise;
+  function soundContext() {
+    if (audio.getAttribute("aria-pressed") === "false" || !window.AudioContext) return;
+    if (!context) {
+      context = new AudioContext();
+      output = context.createGain();
+      output.connect(context.destination);
+    }
+    if (context.state === "suspended") context.resume();
+    return context;
+  }
+
+  function noiseBuffer(ctx) {
+    if (!noise) {
+      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const samples = noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    return noise;
+  }
+
+  // Short alternating strokes. Reuse one choir recording across a whole
+  // sweep, even if the brush cleans several characters in the same frame.
+  const choir = new Audio("audio/choir.mp3");
+  choir.preload = "auto";
+  let nextStroke = 0, forward = false;
+  function brush() {
+    const ctx = soundContext();
+    if (!ctx || ctx.currentTime < nextStroke) return;
+    const now = ctx.currentTime;
+    nextStroke = now + .115;
+    forward = !forward;
+    const source = ctx.createBufferSource();
+    source.buffer = noiseBuffer(ctx);
+    const bristles = ctx.createBiquadFilter();
+    bristles.type = "bandpass";
+    bristles.Q.value = .85;
+    bristles.frequency.setValueAtTime(forward ? 1200 : 3800, now);
+    bristles.frequency.exponentialRampToValueAtTime(forward ? 4200 : 1050, now + .115);
+    const level = ctx.createGain();
+    level.gain.setValueCurveAtTime(new Float32Array([0,.052,.14,.092,.125,.074,.086,.042,.026,0]), now, .142);
+    source.connect(bristles).connect(level).connect(output);
+    source.start(now, Math.random() * .8, .15);
+  }
+
+  function vacuum() {
+    const ctx = soundContext();
+    if (!ctx || motor) return;
+    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = noiseBuffer(ctx);
+    source.loop = true;
+    filter.type = "bandpass";
+    const now = ctx.currentTime;
+    filter.frequency.setValueAtTime(320, now);
+    filter.frequency.exponentialRampToValueAtTime(1450, now + .23);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(.1, now + .075);
+    source.connect(filter).connect(gain).connect(output);
+    source.start();
+    motor = () => {
+      filter.frequency.setTargetAtTime(300, ctx.currentTime, .065);
+      gain.gain.setTargetAtTime(0, ctx.currentTime, .04);
+      source.stop(ctx.currentTime + .2);
+      motor = null;
+    };
+  }
+
+  function note(hz, end, delay = 0, duration = .15, wave = "sine") {
+    const ctx = soundContext();
+    if (!ctx) return;
+    const tone = ctx.createOscillator(), volume = ctx.createGain();
+    tone.type = wave;
+    const at = ctx.currentTime + delay;
+    tone.frequency.setValueAtTime(hz, at);
+    tone.frequency.exponentialRampToValueAtTime(end, at + duration * .55);
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(.16, at + .009);
+    volume.gain.exponentialRampToValueAtTime(.0001, at + duration);
+    tone.connect(volume).connect(output);
+    tone.start(at);
+    tone.stop(at + duration);
+  }
+  audio.onclick = () => {
+    const enabled = audio.getAttribute("aria-pressed") === "false";
+    audio.setAttribute("aria-pressed", String(enabled));
+    audio.title = enabled ? "Mute sound effects" : "Enable sound effects";
+    if (output) output.gain.setTargetAtTime(enabled ? 1 : 0, context.currentTime, .008);
+    if (enabled) note(430, 800);
+    else choir.pause();
+  };
+
+  // An angel keeps the original silhouette. The brown target can then
+  // respawn independently, even if a new round starts during a flight.
+  function releaseAngel(button, spot, width) {
+    const angel = document.createElement("span");
+    angel.className = "angel";
+    angel.setAttribute("aria-hidden", "true");
+    angel.style.cssText = button.style.cssText;
+    angel.innerHTML = `<svg viewBox="0 0 100 100" style="--icing:url(#vanilla)">
+      <g class="wings">
+        <g class="wing"><use href="#feathers"/></g>
+        <g transform="translate(100 0) scale(-1 1)"><g class="wing"><use href="#feathers"/></g></g>
+      </g>
+      <use href="#${spot.shape}"/>
+      <path d="M30 62q6 9 12 0m16 0q6 9 12 0M44 72q6 6 12 0" stroke="#33264c" fill="none" stroke-width="3.5" stroke-linecap="round"/>
+      <use href="#halo" class="halo"/>
+    </svg>`;
+    button.hidden = true;
+    button.parentNode.append(angel);
+    const side = parseFloat(button.style.left) < width / 2 ? 1 : -1;
+    const frames = reduced.matches ? [{opacity:1}, {opacity:1, offset:.7}, {opacity:0}] :
+      [
+        [0, 0, 0, .92], [.1, 0, -11, 1.14], [.22, 4, -18, 1.05],
+        [.41, 30, -85, 1.12], [.62, 8, -155, .98],
+        [.8, 39, -244, .85], [1, 63, -360, .54]
+      ].map(([offset, x, y, scale]) => ({
+        offset, opacity: offset < .8 ? 1 : offset === .8 ? .88 : 0,
+        transform: `translate(-50%, -50%) translate3d(${side*x}px, ${y}px, 0) scale(${scale})`,
+        easing: "ease-in-out"
+      }));
+    angel.animate(frames, reduced.matches ? 750 : 2150).onfinish = () => angel.remove();
+  }
+
+  const health = document.querySelector(".health");
+  const disk = health.querySelector(".disk");
+  const meter = health.querySelector(".meter");
+  const tally = health.querySelector(".tally");
+  meter.setAttribute("aria-valuemax", laptop.length);
+  for (const spot of laptop) meter.append(document.createElement("i"));
+
+  function updateDisk(remaining, score) {
+    const count = laptop.length - remaining;
+    const mood = count < 3 ? "sad" : count < 7 ? "neutral" : "happy";
+    const previous = Number(meter.getAttribute("aria-valuenow"));
+    health.dataset.mood = mood;
+    meter.setAttribute("aria-valuenow", count);
+    meter.setAttribute("aria-valuetext", `${count} of ${laptop.length} spots clean. Disk is ${mood}.`);
+    Array.from(meter.children).forEach((cell, i) => cell.classList.toggle("lit", i < count));
+    tally.textContent = count + " / " + laptop.length;
+    readout.textContent = (remaining ? "" : "Sparkling clean! ") + score / 10 + " GB cleaned so far";
+    if (count > previous && !reduced.matches) {
+      disk.animate([
+        { transform: "none" },
+        { transform: `translateY(${remaining ? -4 : -10}px) rotate(-8deg)` },
+        { transform: "scale(1.08,.92)" },
+        { transform: "none" }
+      ], {duration: remaining ? 310 : 510, easing: "ease-out"});
+    }
+  }
+
+  function setupZone(zone, spots) {
+    const mess = zone.querySelector(".mess");
+    const cleaner = zone.querySelector(".cleaner");
+    const fans = zone.querySelectorAll(".fan");
+    const isFooter = zone.classList.contains("scatter");
+    const targets = [];
+    if (isFooter) {
+      for (let i = 0; i < 2; i++) {
+        const lane = document.createElement("div");
+        lane.className = "side-lane";
+        zone.prepend(lane);
+      }
+    }
+    let pointer = null, previous, bounds, refillTimer, score = 0;
+
+    function update() {
+      const remaining = targets.filter(t => !t.parked && !t.button.disabled);
+      zone.classList.toggle("won", !remaining.length);
+      if (!isFooter) updateDisk(remaining.length, score);
+      return remaining.length;
+    }
+
+    function reset() {
+      stop();
+      clearTimeout(refillTimer);
+      score = 0;
+      if (isFooter) choir.pause();
+      fans.forEach(fan => fan.classList.remove("running"));
+      mess.replaceChildren();
+      targets.length = 0;
+      spots.forEach(addTarget);
+      if (isFooter) packFooter(zone, targets, addTarget);
+      update();
+    }
+
+    function addTarget(spot, i) {
+      const button = document.createElement("button");
+      button.className = spot.shape ? "target" : "target splat";
+      button.style.cssText = `--tilt:${i % 3 === 0 ? 6 : -8}deg;--lag:-${i * .77}s`;
+      if (!isFooter) {
+        button.style.left = spot.x + "%";
+        button.style.top = spot.y + "%";
+        button.style.width = spot.width + "%";
+      }
+      button.setAttribute("aria-label", isFooter ? `Wash ${spot.mood} Poo ${i+1}` : `Clean ${spot.name}, ${spot.size/10} GB`);
+      const art = spot.shape ? `<use href="#${spot.shape}"/><g fill="#281622">${faces[spot.mood]}</g>` :
+        `<use href="#splash" transform="rotate(${i*43} 50 50)"/>`;
+      button.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${art}</svg>`;
+      button.onclick = () => {
+        if (button.disabled) return;
+        collect(button, spot);
+        const next = mess.querySelector("button:enabled:not([hidden])");
+        (next || (isFooter ? zone : replay)).focus({ preventScroll: true });
+      };
+      targets.push({button, spot});
+      mess.append(button);
+    }
+
+    function refill() {
+      if (document.hidden) {
+        refillTimer = setTimeout(refill, 2000);
+        return;
+      }
+      const empty = targets.filter(t => !t.parked && t.button.disabled);
+      if (!empty.length) return;
+      const characters = empty.filter(t => t.spot.shape);
+      const choices = characters.length ? characters : empty;
+      const {button, spot} = choices[Math.floor(Math.random() * choices.length)];
+      button.getAnimations().forEach(animation => animation.cancel());
+      button.disabled = button.hidden = false;
+      bounds = null;
+      if (spot.fan !== undefined) fans[spot.fan].classList.remove("running");
+      update();
+      if (!isFooter && !reduced.matches) {
+        button.animate([.2, 1.16, 1].map(scale => ({
+          transform: `translate(-50%,-50%) scale(${scale})`
+        })), { duration: 340, easing: "ease-out" });
+      }
+      const box = zone.getBoundingClientRect();
+      if (box.bottom > 0 && box.top < innerHeight) {
+        const pitch = 130 + Math.random() * 50;
+        note(pitch, 48, 0, .24, "triangle");
+        note(pitch + 16, 53, .008, .21, "triangle");
+        note(260, 74, .145, .1);
+      }
+      if (empty.length > 1) refillTimer = setTimeout(refill, 2400 + Math.random() * 1500);
+    }
+
+    function collect(button, spot, dx = 0, dy = 0) {
+      button.disabled = true;
+      score += spot.size || 0;
+      if (spot.fan !== undefined) fans[spot.fan].classList.add("running");
+      const left = update();
+      if (isFooter) {
+        brush();
+        if (choir.paused && audio.getAttribute("aria-pressed") === "true") {
+          choir.currentTime = 0;
+          choir.play().catch(() => {});
+        }
+        releaseAngel(button, spot, bounds?.width ?? zone.clientWidth);
+      } else {
+        const pitch = 30 * (spots.length - left);
+        note(160 + pitch * .6, 470 + pitch);
+        note(675 + pitch, 390, .065, .1);
+      }
+
+      if (!isFooter && !reduced.matches) {
+        button.animate([
+          { transform: "translate(-50%,-50%) scale(1.08)" },
+          { transform: `translate(-50%,-50%) translate(${dx}px,${dy}px) rotate(92deg) scale(0)` }
+        ], { duration: 210, easing: "ease-in", fill: "forwards" });
+        const pop = document.createElement("span");
+        pop.className = "pop";
+        pop.textContent = "+" + spot.size / 10 + " GB ✦";
+        pop.style.left = Math.min(90, Math.max(10, spot.x)) + "%";
+        pop.style.top = button.style.top;
+        mess.append(pop);
+        pop.animate([
+          { transform: "translate(-50%,0) scale(.5)", opacity: 0 },
+          { transform: "translate(-50%,-80%)", opacity: 1, offset: .26 },
+          { transform: "translate(-50%,-210%)", opacity: 0 }
+        ], 740).onfinish = () => pop.remove();
+      } else if (!isFooter) button.hidden = true;
+
+      if (!left) {
+        stop();
+        clearTimeout(refillTimer);
+        refillTimer = setTimeout(refill, 8000);
+        if (!isFooter) [523, 659, 784, 1047].forEach((hz, i) => note(hz, hz, .12 + i * .09, .46));
+      }
+    }
+
+    // Reuse the trail nodes. Each bubble or star fades before the next pass.
+    const trail = Array.from({ length: 10 }, () => {
+      const star = document.createElement("span");
+      star.className = isFooter ? "bubble" : "spark";
+      if (!isFooter) star.textContent = "✦";
+      star.setAttribute("aria-hidden", "true");
+      zone.append(star);
+      return star;
+    });
+    let starIndex = 0, lastSpark = 0;
+    // Measure once per stroke so CSS can move targets at breakpoints.
+    function measure() {
+      bounds = zone.getBoundingClientRect();
+      for (const target of targets) {
+        target.x = target.button.offsetLeft;
+        target.y = target.button.offsetTop;
+        target.radius = Math.max(isFooter ? 12 : 22, target.button.offsetWidth / 2);
+      }
+    }
+    function sweep(e) {
+      if (!bounds) measure();
+      const box = bounds;
+      const x = e.clientX - box.left, y = e.clientY - box.top;
+      if (isFooter) brush();
+      if (isFooter && e.pointerType !== "mouse") {
+        cleaner.style.transform = `translate3d(${x}px,${y}px,0) translate(-20%,-70%)`;
+      } else if (e.pointerType !== "mouse") {
+        const cx = Math.max(0, Math.min(box.width, x));
+        const cy = Math.max(0, Math.min(box.height, y));
+        cleaner.style.transform = `translate3d(${cx}px,${cy}px,0) translate(-13%,-83%)`;
+      }
+
+      if (!reduced.matches && previous && (isFooter || (x >= 0 && x <= box.width && y >= 0 && y <= box.height)) && e.timeStamp - lastSpark > 45) {
+        lastSpark = e.timeStamp;
+        const position = `translate3d(${x}px,${y}px,0)`;
+        trail[starIndex].animate([
+          { transform: position + " translate(-50%, -50%)", opacity: 1 },
+          { transform: position + " translate(-50%, -145%) rotate(80deg) scale(0)", opacity: 0 }
+        ], 390);
+        starIndex = (starIndex + 1) % trail.length;
+      }
+      // Test the entire stroke, including fast swipes between pointer events.
+      const vx = previous ? previous.x - x : 0, vy = previous ? previous.y - y : 0;
+      previous = {x, y};
+      targets.forEach(({button, spot, x: cx, y: cy, radius, parked}) => {
+        if (button.disabled || parked) return;
+        const dx = cx - x, dy = cy - y;
+        const k = Math.max(0, Math.min(1, (dx * vx + dy * vy) / (vx * vx + vy * vy || 1)));
+        if (Math.hypot(dx - vx * k, dy - vy * k) <= radius) {
+          collect(button, spot, vx * k - dx, vy * k - dy);
+        }
+      });
+    }
+    function stop() {
+      motor?.();
+      pointer = null;
+      previous = null;
+      zone.classList.remove("sweeping", "tracking");
+      cleaner.removeAttribute("style");
+    }
+    zone.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0 || zone.classList.contains("won")) return;
+      measure();
+      zone.setPointerCapture(e.pointerId);
+      pointer = e.pointerId;
+      if (e.pointerType !== "mouse") zone.classList.add("tracking", "sweeping");
+      if (!isFooter) vacuum();
+      sweep(e);
+    };
+    zone.onpointermove = e => {
+      if (pointer === e.pointerId) sweep(e);
+    };
+    zone.onlostpointercapture = e => {
+      if (e.pointerId === pointer) stop();
+    };
+    function invalidateBounds() {
+      bounds = previous = null;
+    }
+    if (isFooter) {
+      new ResizeObserver(() => {
+        packFooter(zone, targets, addTarget);
+        update();
+        invalidateBounds();
+      }).observe(document.body);
+    }
+    window.addEventListener("resize", invalidateBounds);
+    window.addEventListener("scroll", invalidateBounds, { passive: true });
+    window.addEventListener("blur", stop);
+    reset();
+    return reset;
+  }
+
+  const resetLaptop = setupZone(document.querySelector(".machine"), laptop);
+  const resetFooter = setupZone(document.querySelector(".scatter"), scatter);
+  replay.onclick = () => {
+    resetLaptop();
+    resetFooter();
+  };
+})();

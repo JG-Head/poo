@@ -14,6 +14,9 @@
 <link rel="icon" type="image/png" href="images/favicon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <link rel="preload" href="fonts/Inter-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script src="cleanup.js" defer></script>
 <style>
   @font-face {
     font-family: Inter;
@@ -22,124 +25,16 @@
     font-display: swap;
   }
   :root {
-    color-scheme: light dark;
-    --bg: #ffffff;
-    --fg: #151515;
-    --muted: #9b9b9b;
-    --subtle: #a0a0a0;
-    --primary-bg: #2f2f2f;
-    --primary-fg: #ffffff;
-    --hover: #f1f1f1;
-    --frame-border: rgba(24, 24, 24, 0.06);
-    --frame-shadow: rgba(16, 16, 24, 0.04);
-    --code-bg: #f4f4f5;
-    --link: rgba(15, 15, 15, 0.46);
-    --link-hover: #0f0f0f;
-    /* The desktop inside the frame: golden-hour hills */
-    --sky1: #ffd7b5; --sky2: #ffe9d2; --sky3: #d6f1e4;
-    --sun: #ffd98e; --glow: rgba(255, 170, 90, 0.6);
-    --cloud: rgba(255, 255, 255, 0.75);
-    --h1: #bfe6cc; --h2: #8fd3a8; --h3: #5bbd7f; --h4: #2f9a5c; --h5: #17733f;
-    --tree: #11603a; --stars: 0; --haze: 1;
-    --bar: rgba(255, 255, 255, 0.42);
+    --bar: rgba(255,255,255,.48);
     --bar-ink: #0d1f14;
-    --panel: rgba(250, 250, 250, 0.86);
+    --panel: rgba(250,250,250,.89);
     --panel-ink: #1d1d1f;
-    --panel-2: #6e6e73;
-    --panel-line: rgba(0, 0, 0, 0.09);
-    --row-hover: rgba(0, 0, 0, 0.05);
+    --panel-2: #5e5e63;
+    --panel-line: rgba(0,0,0,.09);
+    --row-hover: rgba(0,0,0,.05);
     --green: #1f9d55;
     --green-2: #178a49;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #111111;
-      --fg: #f3f3f3;
-      --muted: #9a9a9a;
-      --subtle: #858585;
-      --primary-bg: #eeeeee;
-      --primary-fg: #111111;
-      --hover: rgba(255, 255, 255, 0.1);
-      --frame-border: rgba(255, 255, 255, 0.11);
-      --frame-shadow: rgba(0, 0, 0, 0.28);
-      --code-bg: #1c1c1e;
-      --link: rgba(255, 255, 255, 0.36);
-      --link-hover: #ffffff;
-      --sky1: #070f24; --sky2: #10234a; --sky3: #1d4a5c;
-      --sun: #f3f0e2; --glow: rgba(190, 210, 255, 0.22);
-      --cloud: rgba(170, 190, 230, 0.14);
-      --h1: #1c4a49; --h2: #173f37; --h3: #12342c; --h4: #0d2921; --h5: #081c16;
-      --tree: #05140f; --stars: 1; --haze: 0.15;
-      --bar: rgba(10, 20, 14, 0.42);
-      --bar-ink: #f2f2f2;
-      --panel: rgba(36, 38, 37, 0.86);
-      --panel-ink: #f5f5f7;
-      --panel-2: #a1a1a6;
-      --panel-line: rgba(255, 255, 255, 0.1);
-      --row-hover: rgba(255, 255, 255, 0.07);
-      --green: #2fb866;
-      --green-2: #3cc874;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); }
-  body {
-    color: var(--fg);
-    font: 16px/1.25 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  ::selection { background: var(--fg); color: var(--bg); }
-  a { color: inherit; }
-  .shell { --indent: 42px; width: min(100%, 1148px); margin: 0 auto; padding: 0 24px 112px; }
-
-  header { padding-top: 40px; margin-left: var(--indent); }
-  .brand { display: inline-flex; width: 64px; height: 64px; margin-left: -6px; }
-  .brand img { width: 64px; height: 64px; }
-
-  .intro { max-width: 460px; margin: 28px 0 0 var(--indent); }
-  h1 { margin: 0; font-size: 22px; font-weight: 500; line-height: 1.2; letter-spacing: -0.026em; }
-  .summary { margin: 8px 0 0; color: var(--muted); font-size: 22px; line-height: 1.23; letter-spacing: -0.018em; }
-
-  .actions { display: flex; align-items: center; gap: 18px; margin-top: 38px; }
-  .primary, .secondary {
-    display: inline-flex; min-height: 36px; align-items: center; justify-content: center;
-    border-radius: 12px; white-space: nowrap; font-size: 16px; font-weight: 500; line-height: 1;
-    text-decoration: none; transition: opacity 120ms ease-out, background-color 120ms ease-out;
-  }
-  .primary { padding: 0 17px; background: var(--primary-bg); color: var(--primary-fg); box-shadow: inset 0 1px rgba(255, 255, 255, 0.08); }
-  .primary:hover { opacity: 0.9; }
-  .secondary { gap: 4px; padding: 0 17px; color: var(--fg); }
-  .secondary:hover { background: var(--hover); }
-  .primary:active, .secondary:active { opacity: 0.76; }
-  .primary:focus-visible, .secondary:focus-visible, .cli:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-
-  .cli {
-    display: flex; align-items: center; gap: 10px; width: 100%; max-width: 460px; margin-top: 22px;
-    padding: 9px 12px; border: 0; border-radius: 10px; background: var(--code-bg); color: var(--fg);
-    font: 13px/1.3 ui-monospace, "SF Mono", Menlo, monospace; text-align: left; cursor: pointer;
-  }
-  .cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-  .cli code::-webkit-scrollbar { display: none; }
-  .cli .d { color: var(--subtle); margin-right: 8px; user-select: none; }
-  .cli .hint { font: 500 12px Inter, -apple-system, sans-serif; color: var(--subtle); }
-  .availability { margin: 16px 0 0; color: var(--subtle); font-size: 12px; line-height: 1.35; letter-spacing: 0.005em; }
-
-  /* Product frame: a Mac desktop with Poo's menu bar panel, live. */
-  .product {
-    position: relative; width: min(100%, 976px); margin-top: 38px; aspect-ratio: 1.472;
-    overflow: hidden; border: 1px solid var(--frame-border); border-radius: 17px;
-    box-shadow: 0 1px 1px var(--frame-shadow);
-    background: var(--sky2);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
-  }
-  .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .scene .stars { opacity: var(--stars); }
-  .scene .birds { opacity: calc(0.55 - var(--stars) * 0.55); }
-  .scene .twinkle { animation: twinkle 3.4s ease-in-out infinite; }
-  @keyframes twinkle { 50% { opacity: 0.25; } }
-  .scene .drift { animation: drift 90s linear infinite alternate; }
-  .scene .drift.slow { animation-duration: 140s; }
-  @keyframes drift { from { transform: translateX(-40px); } to { transform: translateX(60px); } }
   .menubar {
     position: absolute; inset: 0 0 auto 0; height: 28px; display: flex; align-items: center; justify-content: space-between;
     padding: 0 12px; font-size: 13px; color: var(--bar-ink); background: var(--bar);
@@ -151,7 +46,7 @@
   .item { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: rgba(127, 127, 127, 0.24); }
 
   .panel {
-    position: absolute; top: 34px; right: 86px; width: 320px;
+    position: absolute; top: 34px; right: 55px; width: 320px;
     background: var(--panel); color: var(--panel-ink);
     backdrop-filter: saturate(180%) blur(30px); -webkit-backdrop-filter: saturate(180%) blur(30px);
     border-radius: 14px; border: 0.5px solid var(--panel-line);
@@ -185,97 +80,175 @@
   .p-foot svg { width: 14px; height: 14px; }
   .try { position: absolute; left: 24px; bottom: 20px; color: rgba(255, 255, 255, 0.9); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); font: 500 13px Inter, sans-serif; letter-spacing: -0.01em; transition: opacity 0.2s; }
 
-  .story { max-width: 620px; margin: 38px 0 0 var(--indent); font-size: 16px; line-height: 1.24; letter-spacing: -0.012em; }
-  .story p { margin: 0; } .story p + p { margin-top: 19px; }
-  .story code { font: 14px ui-monospace, "SF Mono", Menlo, monospace; }
-
-  footer { display: flex; flex-wrap: wrap; gap: 20px; margin: 52px 0 0 var(--indent); font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; letter-spacing: -0.01em; }
-  footer a { color: var(--link); text-decoration: none; } footer a:hover { color: var(--link-hover); }
-  footer span { color: var(--link); }
-
-  @media (max-width: 720px) {
-    .shell { --indent: 0px; padding: 0 20px 80px; }
-    header { padding-top: 32px; }
-    .actions { flex-wrap: wrap; gap: 10px 18px; }
-    .secondary { padding: 0; }
-    .product { aspect-ratio: auto; height: 560px; }
-    .menus span, .extras .opt { display: none; }
-    .panel { left: 50%; right: auto; transform: translateX(-50%); width: min(320px, calc(100% - 24px)); }
-    .try { left: 0; right: 0; text-align: center; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .scene .twinkle, .scene .drift { animation: none; }
-    .row, .chk, .primary, .secondary, .try { transition: none; }
-    .row.going .chk { animation: none; }
-  }
 </style>
 </head>
 <body>
-<div class="shell">
-  <header><a class="brand" href="./" aria-label="Poo"><img src="images/icon.png" alt=""></a></header>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="chocolate" x2="0" y2="1">
+        <stop stop-color="#d48342"/><stop offset="1" stop-color="#864024"/>
+      </linearGradient>
+      <linearGradient id="vanilla" x2="0" y2="1">
+        <stop stop-color="#fffef9"/><stop offset="1" stop-color="#f7e8cd"/>
+      </linearGradient>
+      <g id="feathers" stroke="#82776a" stroke-width="2.4" stroke-linejoin="round">
+        <path fill="#fff" d="M17 56C1 55-3 36-21 28Q-34 23-28 40Q-27 45-22 48C-33 49-22 62-15 63C-19 73 2 79 14 68Z"/>
+        <path d="M-22 48Q-15 54-9 54M-15 63L-5 65" fill="none" stroke="#c4cfdb" stroke-linecap="round"/>
+      </g>
+      <g id="halo" fill="none">
+        <ellipse cx="50" cy="-7" rx="24" ry="6" stroke="#b57b23" stroke-width="6"/>
+        <ellipse cx="50" cy="-8" rx="24" ry="6" stroke="#ffe479" stroke-width="4"/>
+        <path d="M32 -11Q38 -14 47 -14" stroke="white" stroke-width="2" stroke-linecap="round"/>
+      </g>
+      <symbol id="pile" viewBox="0 0 100 100">
+        <path fill="var(--base, #512618)" stroke="var(--rim, #321917)" stroke-width="3.4" stroke-linejoin="round" d="M23 46Q19 27 42 25Q43 11 60 9Q56 16 62 25Q81 28 77 46C102 52 101 90 75 90H26C-1 90-1 52 23 46Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M44 28Q44 16 57 12Q55 19 61 28Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M25 45Q22 27 45 27H57Q78 27 75 45Q49 51 25 45Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M24 47Q51 54 76 47C98 50 98 82 74 83H27C2 83 2 51 24 47Z"/>
+        <path d="M12 64Q14 55 22 54M31 37Q34 32 41 32" fill="none" stroke="var(--glint, #ffbf79)" stroke-linecap="round" stroke-width="4"/>
+        <circle cx="27" cy="54" r="1.8" fill="var(--glint, #ffbf79)"/>
+        <g fill="var(--cheeks, #fc9080)"><ellipse cx="26" cy="71" rx="6" ry="3.4"/><ellipse cx="74" cy="71" rx="6" ry="3.4"/></g>
+      </symbol>
+      <symbol id="drop" viewBox="0 0 100 100">
+        <path d="M54 7C51 30 87 27 87 61C87 102 13 102 13 61C13 40 32 18 54 7Z" fill="var(--base, #5a2a19)" stroke="var(--rim, #321917)" stroke-width="3.6" stroke-linejoin="round"/>
+        <path d="M52 11C50 29 84 31 84 59C84 91 16 91 16 59C16 41 33 20 52 11Z" fill="var(--icing, url(#chocolate))"/>
+        <path d="M26 45Q30 35 39 29" stroke="var(--glint, #ffbf79)" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="23" cy="53" r="2.2" fill="var(--glint, #ffbf79)"/>
+        <g fill="var(--cheeks, #ff987e)"><ellipse cx="26" cy="70" rx="5" ry="3"/><ellipse cx="74" cy="70" rx="5" ry="3"/></g>
+      </symbol>
+      <symbol id="curl" viewBox="0 0 100 100">
+        <path fill="var(--base, #512618)" stroke="var(--rim, #321917)" stroke-width="3.4" stroke-linejoin="round" d="M19 49Q12 34 32 29Q26 20 38 15Q30 9 33 3C44 13 75 4 68 27Q88 30 81 47C107 60 92 94 69 90H29C5 93-5 61 19 49Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M36 8Q41 16 59 14Q69 18 65 26L35 29Q30 21 45 16Q38 15 36 8Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M21 49Q15 32 40 31L64 28Q85 30 79 46L21 49Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M20 51L79 48C100 54 94 83 70 83H27C4 83 1 59 20 51Z"/>
+        <path d="M13 66Q13 60 20 57M27 41Q30 37 38 36M42 23L47 21" stroke="var(--glint, #ffbf79)" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <g fill="var(--cheeks, #fc9080)"><ellipse cx="25" cy="71" rx="6" ry="3.4"/><ellipse cx="75" cy="71" rx="6" ry="3.4"/></g>
+      </symbol>
+      <symbol id="puff" viewBox="0 0 100 100">
+        <path fill="var(--base, #512618)" stroke="var(--rim, #321917)" stroke-width="3.8" stroke-linejoin="round" d="M7 65Q9 43 37 41Q55 40 61 28Q69 34 66 42C105 45 102 90 76 90H28Q6 90 7 65Z"/>
+        <path fill="var(--icing, url(#chocolate))" d="M9 65Q11 45 37 43Q54 42 61 31Q65 34 63 44C98 46 100 83 74 83H26Q8 83 9 65Z"/>
+        <path d="M17 59Q21 51 30 51" stroke="var(--glint, #ffbf79)" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+        <g fill="var(--cheeks, #fc9080)"><ellipse cx="25" cy="71" rx="6" ry="3.4"/><ellipse cx="75" cy="71" rx="6" ry="3.4"/></g>
+      </symbol>
+      <symbol id="splash" viewBox="0 0 100 100">
+        <path d="M22 54C11 50 8 41 19 41Q32 43 24 31C11 12 27 8 36 24Q41 31 44 22C46 11 55 11 55 24Q53 38 69 27C78 18 85 30 75 38Q66 46 83 47C104 48 94 62 80 59Q68 56 75 66C90 81 77 90 65 77Q55 65 54 85C54 97 43 95 44 81Q46 68 32 76C14 88 11 72 23 66Q35 60 22 54Z" stroke="#421e15" stroke-width="2.2" fill="#70341e"/>
+        <path d="M32 48Q39 42 27 29C19 15 26 13 34 25Q43 42 46 25C47 16 54 15 52 27Q51 43 70 29Q83 24 71 36Q58 48 80 49C97 49 95 58 80 55Q64 53 69 62Q59 55 52 64Q46 68 42 62Q34 57 32 48Z" fill="#a85529"/>
+        <g stroke="#ef9850" stroke-width="3" stroke-linecap="round" fill="none"><path d="M41 43Q44 39 49 39M27 22L30 26M81 51H86"/></g>
+        <g fill="#894121" stroke="#421e15" stroke-width="1.7">
+          <ellipse cx="9" cy="29" rx="5" ry="3.4" transform="rotate(31 9 29)"/>
+          <ellipse cx="85" cy="16" rx="3.5" ry="5" transform="rotate(36 85 16)"/>
+          <circle cx="65" cy="12" r="2.5"/><circle cx="92" cy="71" r="3.5"/>
+          <circle cx="13" cy="61" r="3"/><circle cx="25" cy="87" r="3.3"/>
+        </g>
+      </symbol>
+    </defs>
+  </svg>
 
+<div class="shell">
+  <header>
+    <a class="brand" href="./" aria-label="Poo"><img src="images/icon.png" alt="" width="44" height="44"></a>
+    <nav>
+      <a href="https://github.com/morajabi/poo#readme">Docs</a>
+      <a href="https://github.com/morajabi/poo" class="github" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.25.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.53-1.35-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.03 1.77 2.72 1.26 3.38.96.11-.75.41-1.27.74-1.56-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.46-2.31 1.2-3.12-.12-.29-.52-1.47.12-3.07 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.8 0c2.22-1.5 3.2-1.19 3.2-1.19.64 1.6.24 2.78.12 3.07.75.81 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
+      </a>
+    </nav>
+  </header>
+
+  <main>
   <section class="intro">
-    <h1>Get your disk back</h1>
-    <p class="summary">Poo finds the build output, caches, simulators and agent worktrees nothing is using, and frees them safely.</p>
+    <h1>Get your disk back<span>.</span>
+      <svg viewBox="0 0 62 66" fill="#ffcc50" stroke="#432b1e" stroke-width="2.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M32 4Q35 27 56 29Q35 33 32 55Q29 33 9 29Q29 27 32 4Z"/>
+        <path d="M8 42Q9 50 16 52Q9 54 8 63Q7 54 1 52Q7 50 8 42Z" stroke-width="2"/>
+      </svg>
+    </h1>
+    <p class="summary">Poo finds the <strong class="build">build output</strong>, <strong class="cache">caches</strong>, <strong class="sim">simulators</strong> and <strong class="trees">agent worktrees</strong> nothing is using, and frees them safely.</p>
     <div class="actions">
-      <a class="primary" href="https://github.com/morajabi/poo/releases/latest/download/Poo.app.zip">Download for macOS</a>
-      <a class="secondary" href="https://github.com/morajabi/poo">View on GitHub →</a>
+      <a class="primary" href="https://github.com/morajabi/poo/releases/latest/download/Poo.app.zip">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1 5.7c-2.1-.16-3.5 1.14-4.56 1.14-1.05 0-2.43-1.1-4.15-1.07C4.3 5.84 2 9.52 2.94 14.5c.69 3.66 3.7 8.48 5.91 8.42 1.43-.04 1.88-.89 3.88-.89 1.97 0 2.37.89 3.92.85 2.25-.05 4.31-4.08 4.92-5.99-3.94-1.66-4.83-6.4-.96-9.1a4.94 4.94 0 0 0-3.51-2.09ZM17 .54c-2.76.22-5.04 2.77-4.73 5.37C14.97 6.09 17.22 3.54 17 .54Z"/></svg>
+        Download for macOS
+      </a>
+      <button class="secondary" aria-controls="terminal" aria-expanded="false">
+        <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
+        Install via CLI
+      </button>
     </div>
-    <button class="cli" type="button" data-copy="curl -fsSL poo.morajabi.com/install | sh" aria-label="Copy the CLI install command">
-      <code><span class="d">$</span>curl -fsSL poo.morajabi.com/install | sh</code><span class="hint">Copy</span>
-    </button>
-    <p class="availability">Free and open source. macOS 15 and later. Menu bar app, CLI and MCP server.<span id="version"></span></p>
+    <div id="terminal" hidden>
+      <button class="cli" data-copy="curl -fsSL poo.morajabi.com/install | sh" aria-label="Copy the CLI install command">
+        <code>curl -fsSL poo.morajabi.com/install | sh</code>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a1 1 0 0 0-1-1H6a3 3 0 0 0-3 3v8a1 1 0 0 0 1 1h1"/>
+        </svg>
+        <span class="hint" aria-live="polite"></span>
+      </button>
+    </div>
+    <p class="availability">Free &amp; open source <span>·</span> macOS 15+</p>
   </section>
 
+  <section class="bench" aria-label="Interactive disk cleanup demo">
+    <img class="tools" src="images/tools.svg" alt="">
+    <div class="instruments">
+      <span class="guide" id="guide">Drag to clean!
+        <svg viewBox="0 0 86 42" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 5C0 34 40 39 46 18C50 4 27 8 40 24Q51 37 82 25m-12-5 13 5-9 11"/>
+        </svg>
+      </span>
+      <div class="health" data-mood="sad">
+        <svg class="disk" viewBox="0 0 72 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="metal" x2="0.28" y2="1">
+              <stop stop-color="white"/><stop offset="1" stop-color="#c6d0df"/>
+            </linearGradient>
+          </defs>
+          <g stroke="#37251e" stroke-width="3" stroke-linejoin="round">
+            <path d="M5 40 10 14Q11 6 19 6H53Q61 6 62 14L67 40V48Q67 57 58 57H14Q5 57 5 48Z" fill="#80899f"/>
+            <path d="M5 39 10 13Q11 5 19 5H53Q61 5 62 13L67 39Q68 47 59 47H13Q4 47 5 39Z" fill="url(#metal)"/>
+            <path d="M14 18Q14 10 21 10H36" stroke="white" fill="none" stroke-linecap="round"/>
+            <path d="M15 52H35" stroke-linecap="round" stroke-width="2.6"/>
+          </g>
+          <circle cx="55" cy="52" r="2.5" fill="var(--lamp)" stroke="#423327" stroke-width="1"/>
+          <g fill="#eda493"><ellipse cx="18" cy="35" rx="4.5" ry="2.7"/><ellipse cx="54" cy="35" rx="4.5" ry="2.7"/></g>
+          <g class="disk-eyes" fill="#282337">
+            <ellipse cx="24" cy="27" rx="3.8" ry="5"/><ellipse cx="48" cy="27" rx="3.8" ry="5"/>
+            <g fill="white"><circle cx="25" cy="25" r="1.3"/><circle cx="49" cy="25" r="1.3"/></g>
+          </g>
+          <g stroke="#282337" stroke-linecap="round" stroke-width="3.4" fill="none">
+            <path class="sad" d="M19 19Q24 19 27 15M45 15Q48 19 53 19M31 38Q36 32 41 38"/>
+            <path class="neutral" d="M32 35H40"/>
+            <g class="happy">
+              <path d="M19 28Q24 18 29 28M43 28Q48 18 53 28"/>
+              <path d="M30 33Q36 46 42 33Z" fill="#282337"/>
+            </g>
+          </g>
+        </svg>
+        <div class="meter" role="progressbar" aria-label="Disk cleanup" aria-valuemin="0" aria-valuenow="0" aria-valuemax="9"></div>
+        <span class="tally" aria-hidden="true">0 / 9</span>
+      </div>
+      <div class="controls">
+        <button id="audio" aria-label="Sound effects" aria-pressed="true" title="Mute sound effects">
+          <svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m16 9 6 6m-6 0 6-6"/></svg>
+        </button>
+        <button id="replay" aria-label="Reset cleanup demo" title="Reset cleanup demo"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1.4 7"/></svg></button>
+      </div>
+    </div>
+    <div class="machine cleanup-zone" aria-describedby="guide" role="group" aria-label="Clean the inside of the MacBook">
+      <img class="mac" src="images/mac.webp" width="1705" height="923" draggable="false" alt="Inside a MacBook with twin fans, copper heat pipes, a processor, SSD and four battery cells">
+      <div class="fan left"></div><div class="fan right"></div>
+      <div class="mess"></div>
+      <div class="cleaner" aria-hidden="true"><img src="images/cleaner.svg" alt="" draggable="false"></div>
+    </div>
+    <div class="readout" role="status"></div>
+  </section>
+
+  <section id="how">
+    <div class="story">
+      <h2>How it works</h2>
+    <p>On a developer Mac the space doesn't go to photos. It goes to DerivedData, Rust <code>target</code> folders, <code>node_modules</code>, simulator runtimes and the worktrees your coding agents leave behind, each with its own copy of everything.</p>
+    <p>Poo knows about 650 of these places. It checks what's running, what you touched recently and what has uncommitted work, then cleans only what nothing is using. You review every clean, and worktrees are backed up first.</p>
+    <p>It lives in your menu bar, runs in your terminal, and gives your agent an MCP server, so Claude Code or Codex can check your disk and clean with you.</p>
+    </div>
   <div class="product" aria-label="Poo's menu bar panel. Press Clean to see it work.">
-    <svg class="scene" viewBox="0 0 1000 680" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-      <defs>
-        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style="stop-color: var(--sky1)"/>
-          <stop offset="0.55" style="stop-color: var(--sky2)"/>
-          <stop offset="1" style="stop-color: var(--sky3)"/>
-        </linearGradient>
-        <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" style="stop-color: var(--glow)"/>
-          <stop offset="1" stop-opacity="0" style="stop-color: var(--glow)"/>
-        </radialGradient>
-        <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#fff" stop-opacity="0"/>
-          <stop offset="1" stop-color="#fff" stop-opacity="0.18"/>
-        </linearGradient>
-        <filter id="grain" x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/>
-          <feColorMatrix values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.09 0"/>
-        </filter>
-        <filter id="soft"><feGaussianBlur stdDeviation="9"/></filter>
-      </defs>
-      <rect width="1000" height="680" fill="url(#sky)"/>
-      <g class="stars" id="stars"></g>
-      <circle cx="210" cy="330" r="240" fill="url(#glow)"/>
-      <circle cx="210" cy="330" r="46" style="fill: var(--sun)"/>
-      <circle cx="228" cy="320" r="40" style="fill: var(--sky2); opacity: calc(var(--stars) * 0.55)"/>
-      <g class="birds" fill="none" stroke-width="1.6" stroke-linecap="round" style="stroke: var(--tree)">
-        <path d="M300 250 q6 -6 12 0 q6 -6 12 0"/><path d="M330 232 q4 -4 8 0 q4 -4 8 0"/><path d="M282 268 q4 -4 8 0 q4 -4 8 0"/>
-      </g>
-      <g class="drift slow" filter="url(#soft)" style="fill: var(--cloud)">
-        <ellipse cx="420" cy="170" rx="120" ry="20"/><ellipse cx="470" cy="155" rx="70" ry="22"/>
-        <ellipse cx="90" cy="230" rx="90" ry="14"/>
-      </g>
-      <g class="drift" filter="url(#soft)" style="fill: var(--cloud)">
-        <ellipse cx="300" cy="260" rx="110" ry="16"/><ellipse cx="560" cy="300" rx="80" ry="12"/>
-      </g>
-      <path style="fill: var(--h1)" d="M0 420 C120 372 230 392 340 410 S560 352 700 384 S900 414 1000 372 V680 H0Z"/>
-      <path style="fill: var(--h2)" d="M0 474 C150 432 270 466 390 456 S630 404 770 446 S925 468 1000 436 V680 H0Z"/>
-      <path style="fill: var(--h3)" d="M0 528 C120 496 250 538 410 516 S650 476 790 516 S935 538 1000 512 V680 H0Z"/>
-      <path style="fill: var(--h4)" d="M0 588 C140 556 300 598 460 578 S710 542 870 584 S965 600 1000 588 V680 H0Z"/>
-      <g style="fill: var(--tree)">
-        <path d="M612 560 l9 -30 l9 30 z"/><path d="M630 563 l7 -22 l7 22 z"/><path d="M135 570 l8 -26 l8 26 z"/>
-        <path d="M151 574 l6 -19 l6 19 z"/><path d="M842 584 l7 -24 l7 24 z"/>
-      </g>
-      <path style="fill: var(--h5)" d="M0 642 C200 610 370 652 550 628 S830 598 1000 640 V680 H0Z"/>
-      <rect width="1000" height="680" fill="url(#haze)" style="opacity: var(--haze)"/>
-      <rect width="1000" height="680" filter="url(#grain)"/>
-    </svg>
     <div class="menubar" aria-hidden="true">
       <div class="menus"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span></div>
       <div class="extras">
@@ -299,32 +272,23 @@
     <span class="try" id="try">Try it: press Clean</span>
   </div>
 
-  <section class="story">
-    <p>On a developer Mac the space doesn't go to photos. It goes to DerivedData, Rust <code>target</code> folders, <code>node_modules</code>, simulator runtimes and the worktrees your coding agents leave behind, each with its own copy of everything.</p>
-    <p>Poo knows about 650 of these places. It checks what's running, what you touched recently and what has uncommitted work, then cleans only what nothing is using. You review every clean, and worktrees are backed up first.</p>
-    <p>It lives in your menu bar, runs in your terminal, and gives your agent an MCP server, so Claude Code or Codex can check your disk and clean with you.</p>
   </section>
+  </main>
 
-  <footer>
-    <span>Poo</span>
+  <footer id="footer">
+    <span>Poo<span id="version"></span></span>
     <a href="https://github.com/morajabi/poo#readme">Docs</a>
     <a href="https://github.com/morajabi/poo/releases">Releases</a>
     <a href="https://github.com/morajabi/poo/issues">Feedback</a>
     <a href="https://github.com/morajabi/poo">GitHub</a>
+    <div class="scatter cleanup-zone" tabindex="-1" role="group" aria-label="Wash the Poos with soap">
+      <div class="mess"></div>
+      <div class="cleaner" aria-hidden="true"><img src="images/brush.svg" alt="" draggable="false"></div>
+    </div>
   </footer>
 </div>
 
 <script>
-  (function stars() {
-    var g = document.getElementById("stars"), out = "", seed = 7;
-    function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
-    for (var i = 0; i < 70; i++) {
-      var x = rnd() * 1000, y = rnd() * 330, r = 0.6 + rnd() * 1.3;
-      out += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#fff"' +
-        (i % 4 === 0 ? ' class="twinkle" style="animation-delay:' + (rnd() * 3).toFixed(2) + 's"' : '') + '/>';
-    }
-    g.innerHTML = out;
-  })();
   var areas = [
     ["DerivedData", "orbit-ios · used 2w ago", 8.4, "#3478f6"],
     ["Rust build output", "atlas-api · used 2w ago", 6.8, "#f08a24"],
@@ -332,7 +296,7 @@
     ["Simulators", "used 2mo ago", 3.1, "#3478f6"],
     ["Rust cache", "used 5d ago", 2.2, "#21b6a8"],
     ["Worktrees", "atlas-api-search · used 1w ago", 1.4, "#9b5de5"],
-    ["3 more", "Next.js, Node, Logs", 2.56, "#8e8e93"]
+    ["3 more", "Next.js, Node, Logs", 2.6, "#8e8e93"]
   ];
   var check = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2 5 8.6l4.5-5"/></svg>';
   var rowsEl = document.getElementById("rows");
@@ -346,8 +310,8 @@
   var btn = document.getElementById("clean"), label = document.getElementById("clean-t"), fill = document.getElementById("fill");
   var tryEl = document.getElementById("try");
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function gb(x) { return (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + " GB"; }
-  function setFree(x) { freeEl.textContent = gb(x); statusEl.textContent = Math.round(x) + " GB"; }
+  function gb(x) { return (Math.round(x * 10) / 10) + " GB"; }
+  function setFree(x) { freeEl.textContent = gb(x); statusEl.textContent = gb(x); }
   function tween(from, to, ms, step, done) {
     if (reduce) { step(to); done(); return; }
     var t0 = performance.now();
@@ -386,11 +350,28 @@
     Array.prototype.forEach.call(rowsEl.children, function (r) { r.classList.remove("done", "going"); });
   }
 
+  const terminal = document.getElementById("terminal");
+  const toggle = document.querySelector('[aria-controls="terminal"]');
+  toggle.onclick = () => {
+    terminal.hidden = !terminal.hidden;
+    toggle.setAttribute("aria-expanded", String(!terminal.hidden));
+  };
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !terminal.hidden) {
+      toggle.click();
+      toggle.focus();
+    }
+  });
+
   document.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
-      navigator.clipboard.writeText(b.dataset.copy).then(function () {
+      var copy = navigator.clipboard?.writeText(b.dataset.copy) || Promise.reject();
+      copy.then(function () {
         var h = b.querySelector(".hint"); h.textContent = "Copied";
-        setTimeout(function () { h.textContent = "Copy"; }, 1500);
+        setTimeout(function () { h.textContent = ""; }, 1500);
+      }).catch(function () {
+        window.getSelection().selectAllChildren(b.querySelector("code"));
+        b.querySelector(".hint").textContent = "Select & copy";
       });
     });
   });
@@ -402,7 +383,7 @@
   })();
   fetch("https://api.github.com/repos/morajabi/poo/releases/latest")
     .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (j) { if (j && j.tag_name) document.getElementById("version").textContent = " Latest " + j.tag_name + "."; })
+    .then(function (j) { if (j && j.tag_name) document.getElementById("version").textContent = " " + j.tag_name; })
     .catch(function () {});
 </script>
 </body>
