@@ -31,7 +31,6 @@ h1, h2 { margin: 0; font-weight: 500; letter-spacing: -.015em; line-height: 1.05
 h1 { position: relative; display: inline-block; font-size: clamp(40px, 5.75vw, 68px) }
 h1 b { display: inline-block; font-weight: inherit }
 h1 span { color: #aa603b }
-h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: rotate(9deg) }
 .summary {
   max-width: 620px; margin: 18px auto 0;
   font-size: 20px; letter-spacing: -.028em; line-height: 1.48;
@@ -237,12 +236,12 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   position: absolute; left: -56%; top: 43%; width: 74%; height: auto;
   transform-origin: 78% 84%;
 }
-h1 b, h1 span, h1 svg, .summary, .actions > a, .actions > button, #terminal,
+h1 b, h1 span, .summary, .actions > a, .actions > button, #terminal,
 .availability, .guide, .meter, .controls {
   transition: translate .4s ease-out, rotate .4s ease-out, filter .45s;
 }
 h1 span { display: inline-block }
-h1.scorched b, h1.scorched span, h1.scorched svg, .scorched:is(.summary,.availability,.guide,.meter,.controls),
+h1.scorched b, h1.scorched span, .scorched:is(.summary,.availability,.guide,.meter,.controls),
 .actions.scorched > :is(a,button,#terminal) {
   translate: 0 13px; rotate: -6deg; filter: sepia(.85) brightness(.67);
   transition-timing-function: cubic-bezier(.4,0,.72,1.4);
@@ -250,7 +249,6 @@ h1.scorched b, h1.scorched span, h1.scorched svg, .scorched:is(.summary,.availab
 h1.scorched b:nth-child(odd) { translate: 0 25%; rotate: 10deg; transition-delay: .09s }
 h1.scorched b:nth-child(2) { translate: 0 40%; rotate: -9deg }
 h1.scorched b:nth-child(4) { translate: 0 17%; rotate: -4deg; transition-delay: .16s }
-h1.scorched svg { translate: -5px 52px; rotate: 46deg }
 .summary.scorched { rotate: 2deg; translate: 0 11px }
 .actions.scorched > button { rotate: 8deg; translate: 0 19px }
 .availability.scorched { translate: 0 10px; rotate: -3deg }
