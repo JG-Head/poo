@@ -1936,7 +1936,8 @@ fn real_main(cli: Cli) -> R {
                         Err(e) => log.push(format!("{}: failed: {}", id, e)),
                     }
                 }
-                let failed = log.iter().filter(|l| l.contains(": failed: ")).count();
+                // The app shows only the error, so it carries the reasons.
+                let failed: Vec<String> = log.iter().filter(|l| l.contains(": failed: ")).cloned().collect();
                 if out.json {
                     emit(&out, &json!({"done": log}));
                 } else {
@@ -1944,8 +1945,8 @@ fn real_main(cli: Cli) -> R {
                         println!("{}", l);
                     }
                 }
-                if failed > 0 {
-                    return Err(CliError::new("partial", 6, format!("{} of the installs failed", failed)));
+                if !failed.is_empty() {
+                    return Err(CliError::new("partial", 6, format!("{} of the installs failed ({})", failed.len(), failed.join("; "))));
                 }
             }
             IntegrationCmd::Uninstall { agent } => {

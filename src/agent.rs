@@ -4,7 +4,7 @@
 use crate::catalog::Catalog;
 use crate::config::Config;
 use crate::model::{Report, RuleKind, Tier};
-use crate::util::{bytes, home, tilde, which};
+use crate::util::{bytes, home, tilde, tool_command, which};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -209,11 +209,12 @@ pub fn install(id: &str, skill: bool, mcp: bool) -> Result<Vec<String>> {
     if mcp {
         match &spec.mcp {
             McpKind::ClaudeCli => {
-                if which("claude").is_some() {
-                    let _ = std::process::Command::new("claude").args(["mcp", "remove", "--scope", "user", "poo"]).output();
-                    let out = std::process::Command::new("claude")
+                if let Some(mut claude) = tool_command("claude") {
+                    let _ = tool_command("claude").map(|mut c| c.args(["mcp", "remove", "--scope", "user", "poo"]).output());
+                    let out = claude
                         .args(["mcp", "add", "--scope", "user", "poo", "--", &bin, "mcp"])
-                        .output()?;
+                        .output()
+                        .context("running `claude mcp add`")?;
                     if !out.status.success() {
                         anyhow::bail!("claude mcp add failed: {}", String::from_utf8_lossy(&out.stderr).trim());
                     }
@@ -272,7 +273,7 @@ pub fn uninstall(id: &str) -> Result<Vec<String>> {
     }
     match &spec.mcp {
         McpKind::ClaudeCli if which("claude").is_some() => {
-            let _ = std::process::Command::new("claude").args(["mcp", "remove", "--scope", "user", "poo"]).output();
+            let _ = tool_command("claude").map(|mut c| c.args(["mcp", "remove", "--scope", "user", "poo"]).output());
             done.push("claude mcp remove poo".into());
         }
         McpKind::JsonServers(p) if p.exists() => {

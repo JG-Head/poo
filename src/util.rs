@@ -547,6 +547,16 @@ pub fn tool_path(program: &str) -> std::ffi::OsString {
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
+/// A command for a tool found the way `which` finds it, run with `tool_path`: the app and
+/// launchd start poo with only the system folders on PATH, so a bare name would not start a
+/// tool that lives in ~/.local/bin or Homebrew. None when the tool is not installed.
+pub fn tool_command(bin: &str) -> Option<std::process::Command> {
+    let program = which(bin)?;
+    let mut cmd = std::process::Command::new(&program);
+    cmd.env("PATH", tool_path(&program.to_string_lossy()));
+    Some(cmd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

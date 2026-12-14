@@ -999,7 +999,7 @@ pub fn open_pr(sub: &Submission) -> Result<String> {
         bail!("gh is not installed");
     }
     let gh = |args: &[&str]| -> Result<String> {
-        let out = std::process::Command::new("gh").args(args).output().context("running gh")?;
+        let out = crate::util::tool_command("gh").context("gh is not installed")?.args(args).output().context("running gh")?;
         if !out.status.success() {
             bail!("gh {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim());
         }
