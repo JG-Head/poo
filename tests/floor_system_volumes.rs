@@ -21,12 +21,18 @@ fn item(path: &Path) -> Item {
 struct Mounted(PathBuf);
 impl Drop for Mounted {
     fn drop(&mut self) {
-        let _ = Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&self.0).status();
+        // Spotlight and fseventsd hold a fresh volume for a moment: retry, or it stays mounted.
+        for _ in 0..10 {
+            if Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&self.0).status().is_ok_and(|s| s.success()) || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
     }
 }
 
 fn attach(img: &Path, browse: bool) -> Option<Mounted> {
-    let mut args = vec!["attach", "-quiet", "-plist"];
+    let mut args = vec!["attach", "-plist"];
     if !browse {
         args.push("-nobrowse");
     }
