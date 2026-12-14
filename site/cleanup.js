@@ -388,7 +388,7 @@
     playPop.hidden = true;
     const source = ctx.createBufferSource();
     const volume = ctx.createGain();
-    volume.gain.value = 1.45;
+    volume.gain.value = .725;
     source.buffer = buffer;
     source.connect(volume).connect(output);
     source.start();
