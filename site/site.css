@@ -355,23 +355,14 @@ h1.scorched b:nth-child(4) { translate: 0 17%; rotate: -4deg; transition-delay: 
 .splat { filter: drop-shadow(0 4px 2px #29110f60) }
 h1, .summary, .hero-copy, .story, .product, footer > span { cursor: text }
 a, button { cursor: pointer }
-html, .cleanup-zone {
-  cursor: url(images/brush.png) 24 76, auto;
-  cursor: image-set(url(images/brush.png) 1x, url(images/brush@2x.png) 2x) 24 76, auto;
-}
 .machine {
   cursor: url(images/vacuum.png) 15 76, crosshair;
   cursor: image-set(url(images/vacuum.png) 1x, url(images/vacuum@2x.png) 2x) 15 76, crosshair;
 }
 html.scrubbing, html.scrubbing * { -webkit-user-select: none; user-select: none }
-.touch-vacuum, .touch-soap {
-  position: fixed; top: 0; left: 0; width: 70px; z-index: 20;
+.touch-vacuum {
+  position: fixed; top: 0; left: 0; width: clamp(62px, 11vw, 100px); z-index: 20;
   pointer-events: none; filter: drop-shadow(0 4px 3px #19080055);
-}
-.touch-vacuum { width: clamp(62px, 11vw, 100px) }
-.retiring-soap {
-  position: fixed; pointer-events: none; z-index: 20;
-  transform-origin: 22% 70%;
 }
 .spark { position: absolute; top: 0; left: 0; opacity: 0; color: #fffad9; text-shadow: 0 0 8px #ffbf00; font-size: 24px; pointer-events: none }
 

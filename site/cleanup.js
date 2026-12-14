@@ -1292,7 +1292,7 @@
       lastDab.x += dx * step / distance;
       lastDab.y += dy * step / distance;
       const { x: cx, y: cy } = lastDab;
-      if (distance > step * 2 && surfaceAt(cx * 2 - scrollX, cy * 2 - scrollY).tool !== soap) continue;
+      if (distance > step * 2 && surfaceAt(cx * 2 - scrollX, cy * 2 - scrollY).tool !== "soap") continue;
       const fade = paint.createRadialGradient(cx, cy, 0, cx, cy, radius);
       // Accumulate alpha only. Repeated translucent white gradients can
       // introduce gray specks from rounding in premultiplied RGB.
@@ -1306,46 +1306,16 @@
   }
 
   // Use the actual surface under the tip, including during touch capture.
-  const soap = document.querySelector(".touch-soap");
   const nozzle = document.querySelector(".touch-vacuum");
   const zones = new Map();
   let heldPointer = null, scrubTimer, tipX, tipY, tool, activeZone;
-  let pressTime, lastSoapTip, exitAnimation;
-  // A native cursor changes instantly. Animate a non-interactive copy at its
-  // last position outside the text, with the bristles as the pivot.
-  function leaveSoap() {
-    if (!lastSoapTip) return;
-    const { x, y, mouse } = lastSoapTip;
-    lastSoapTip = null;
-    if (reduced.matches) return;
-    const ghost = document.createElement("img");
-    ghost.src = soap.src;
-    ghost.alt = "";
-    ghost.className = "retiring-soap";
-    ghost.style.width = mouse ? "108px" : "70px";
-    ghost.style.left = x - (mouse ? 24 : 15) + "px";
-    ghost.style.top = y - (mouse ? 76 : 49) + "px";
-    document.body.append(ghost);
-    exitAnimation = ghost.animate([
-      { transform: "scale(1)", opacity: 1 },
-      { transform: "scale(.8) rotate(-8deg)", opacity: .8, offset: .32 },
-      { transform: "scale(.05) rotate(16deg)", opacity: 0 }
-    ], {duration: 175, easing: "ease-out"});
-    exitAnimation.onfinish = exitAnimation.oncancel = () => ghost.remove();
-  }
-  function soapTip(e, nextTool) {
-    if (nextTool === soap) {
-      if (!lastSoapTip) exitAnimation?.cancel();
-      lastSoapTip = { x: e.clientX, y: e.clientY, mouse: e.pointerType === "mouse" };
-    } else if (!nextTool) leaveSoap();
-    else lastSoapTip = null;
-  }
+  let pressTime;
   function surfaceAt(x, y) {
     const target = document.elementFromPoint(x, y);
     const zone = target?.closest(".cleanup-zone");
-    if (zone) return { zone, tool: zone === machine ? nozzle : soap };
+    if (zone) return { zone, tool: zone === machine ? "vacuum" : "soap" };
     const text = !target || target.closest(".intro-copy, .actions, .hero-copy, .story, .product, footer > span, button, a");
-    return { zone: null, tool: text ? null : soap };
+    return { zone: null, tool: text ? null : "soap" };
   }
   function clearTool() {
     clearTimeout(scrubTimer);
@@ -1354,14 +1324,13 @@
     for (const stroke of strokes) stroke.stop();
     nextStroke = 0;
     document.querySelectorAll(".bubble").forEach(bubble => bubble.remove());
-    soap.hidden = nozzle.hidden = true;
+    nozzle.hidden = true;
     tool = null;
   }
   function trackBrush(e, initial = false) {
     tipX = e.clientX;
     tipY = e.clientY;
     const surface = surfaceAt(tipX, tipY);
-    soapTip(e, surface.tool);
     if (activeZone !== surface.zone) {
       zones.get(activeZone)?.endStroke();
       activeZone = surface.zone;
@@ -1369,18 +1338,17 @@
     if (surface.tool !== tool) {
       clearTool();
       tool = surface.tool;
-      if (tool === nozzle) vacuum();
-      else if (tool === soap) {
+      if (tool === "vacuum") vacuum();
+      else if (tool === "soap") {
         if (initial && !activeZone) scrubTimer = setTimeout(scrub, 160);
         else scrub();
       }
     }
     if (!tool) return;
-    if (tool === soap) whiten(tipX, tipY);
-    if (e.pointerType !== "mouse") {
-      tool.hidden = false;
-      const offset = tool === nozzle ? "translate(-13%,-83%)" : "translate(-22%,-70%)";
-      tool.style.transform = `translate3d(${tipX}px,${tipY}px,0) ${offset}`;
+    if (tool === "soap") whiten(tipX, tipY);
+    else if (e.pointerType !== "mouse") {
+      nozzle.hidden = false;
+      nozzle.style.transform = `translate3d(${tipX}px,${tipY}px,0) translate(-13%,-83%)`;
     }
     zones.get(activeZone)?.sweep(e);
   }
@@ -1404,7 +1372,6 @@
   }
   function stopScrubbing() {
     if (heldPointer === null) return;
-    if (!soap.hidden) leaveSoap();
     zones.get(activeZone)?.endStroke();
     activeZone = null;
     heldPointer = null;
@@ -1424,10 +1391,6 @@
     trackBrush(e, true);
   }, { capture: true });
   window.addEventListener("pointermove", e => {
-    if (heldPointer === null && e.pointerType === "mouse" && !e.buttons) {
-      soapTip(e, surfaceAt(e.clientX, e.clientY).tool);
-      return;
-    }
     if (e.pointerId !== heldPointer) return;
     if (!(e.buttons & 1)) return stopScrubbing();
     trackBrush(e);
