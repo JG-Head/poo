@@ -202,22 +202,14 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   transition: transform .48s ease-in-out;
 }
 .breathing .disk .casing { transform-origin: center; animation: inhale 1.7s ease-in-out infinite }
-.breathing .jet, .breathing .gust {
-  transform-origin: 36px 38px; animation: exhale 1.7s ease-in-out infinite;
+.breathing .gust {
+  transform-origin: 36px 38px; animation: gust 1.7s ease-in-out infinite;
 }
-.breathing .gust { animation-name: gust }
 @keyframes inhale { 17% { transform: scale(1.08) } 39% { transform: scale(1,.96) } }
 @keyframes gust {
   0%, 14% { opacity: 0; transform: rotate(var(--aim)) scale(.25) }
   24% { opacity: 1 }
   43%, 100% { opacity: 0; transform: rotate(var(--aim)) scale(1.65) }
-}
-@keyframes exhale {
-  0%, 25%, 100% { transform: rotate(var(--aim)) scale(0) }
-  40% { transform: rotate(calc(var(--aim) + 4deg)) scale(.58,var(--reach)) }
-  55% { transform: rotate(calc(var(--aim) - 12deg)) scale(.73,calc(var(--reach) * 1.1)) }
-  73% { transform: rotate(calc(var(--aim) + 10deg)) scale(.62,var(--reach)) }
-  86% { transform: scale(.7,calc(var(--reach) * .9)) }
 }
 .ooze {
   position: absolute; width: 99%; left: .5%; top: 92%; height: 34%; pointer-events: none;
@@ -233,9 +225,15 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 }
 .chorus { position: fixed; inset: 0; overflow: hidden; z-index: 12; pointer-events: none }
 .chorus span { position: absolute }
-.chorus svg { overflow: visible; display: block; width: 100%; animation: dance .47s ease-in-out var(--beat) infinite alternate }
-.la { transform-origin: 43px 43px; animation: sing .235s ease-out infinite }
-.tune { animation: music .94s ease-out infinite }
+.chorus svg { overflow: visible; display: block; width: 100%; animation: dance .4s ease-in-out var(--beat) infinite alternate }
+.la { transform-origin: 43px 43px; animation: sing .2s ease-out infinite }
+.tune { animation: music .8s ease-out infinite }
+.chorus .partners svg { animation: jump .4s ease-in-out var(--beat) infinite alternate; transform-origin: bottom }
+@keyframes jump {
+  0% { transform: scale(1.04,.89) rotate(-4deg) }
+  46% { transform: translateY(-44%) scale(.97,1.06) rotate(3deg) }
+  100% { transform: scale(1.04,.89) rotate(5deg) }
+}
 @keyframes dance {
   0% { transform: rotate(-13deg) }
   50% { transform: translateY(-24%) }
@@ -256,17 +254,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   opacity: 0; visibility: hidden; transition: opacity 1.15s, visibility 1.15s;
 }
 .inferno.burning { visibility: visible; opacity: calc(.15 + .85 * var(--heat)); transition-duration: .45s }
-.inferno i {
-  position: absolute; width: clamp(100px,19vw,260px); aspect-ratio: 1.55;
-  translate: -50% -78%; border-radius: 49% 51% 52% 48% / 0 0 17% 17%;
-  background: url(images/flames.svg) center bottom / 154% 100%;
-  transform-origin: bottom; animation: blaze .46s infinite alternate ease-in-out;
-  filter: drop-shadow(0 0 12px #ff541e);
-}
-@keyframes blaze {
-  from { transform: scaleY(.76) skew(-6deg) }
-  to { transform: scaleY(1) skew(4deg) }
-}
+.inferno canvas { display: block; width: 100%; height: 100% }
 .gift {
   pointer-events: none; position: absolute; width: 26px; height: 26px;
   top: calc(50% - 13px); left: calc(50% - 13px);

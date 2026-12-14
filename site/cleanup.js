@@ -502,7 +502,7 @@
       const t = i / 429;
       return 670 + 290 * Math.sin(13*t) + 95 * Math.sin(152*t) - 280*t;
     });
-    reed.frequency.setValueCurveAtTime(pitches, now, 1.96);
+    reed.frequency.setValueCurveAtTime(pitches, now, 1.35);
     level.gain.setValueAtTime(0, now);
     level.gain.linearRampToValueAtTime(.059, now + .025);
     air.connect(filter).connect(level);
@@ -540,24 +540,57 @@
     const w = innerWidth, h = innerHeight;
     const size = Math.min(96, Math.max(48, w*.09), h*.13);
     const colors = ["#ffdb78", "#ffacc3", "#9addff", "#adedd2", "#d3b8ff"];
-    // Each pair has a shared center. Partners orbit in opposite phases,
-    // trading places on the beat before they leave through the edges.
-    const pairs = [[.22,.21], [.78,.28], [.23,.62], [.75,.7], [.48,.86]];
-    if (w > 760) pairs.push([.5,.45], [.51,.14], [.84,.49], [.12,.42]);
+    // Joined partners share one pivot at their hands. The others skip
+    // around each other in opposite phases.
+    const pairs = [[.25,.2], [.8,.26], [.5,.49], [.18,.68], [.68,.82]];
+    if (w > 760) pairs.push([.5,.79], [.78,.53], [.51,.15], [.23,.46]);
     pairs.forEach(([x,y], i) => {
-      for (const sign of [-1,1]) {
+      const joined = i%2 === 0;
+      for (const sign of joined ? [0] : [-1,1]) {
         const singer = document.createElement("span");
-        const width = size * (.85 + (i+sign+2)%3 * .11);
+        const width = size * (i === 2 ? 1.42 : .85 + (i+sign+2)%3 * .11);
         const gap = size * .59;
         const cx = w*x, cy = h*y;
         const side = x < .4 || x > .6;
         const entranceX = side ? (x < .4 ? -cx-width : w-cx+width) : sign*gap;
         const entranceY = side ? sign*gap : (y < .3 ? -cy-width : h-cy+width);
-        singer.style.cssText = `width:${width}px;left:${cx-width/2}px;top:${cy-width/2}px;--shell:${colors[(i+sign+2)%5]};--beat:${i%2 ? -.235 : 0}s`;
-        singer.innerHTML = '<svg viewBox="0 0 86 86"><use href="#singer"/></svg>';
+        singer.style.cssText = `width:${width}px;left:${cx-width/2}px;top:${cy-width/2}px;--shell:${colors[(i+sign+2)%5]};--beat:${i%2 ? -.2 : 0}s`;
+        if (joined) {
+          singer.className = "partners";
+          singer.style.width = width * 162/86 + "px";
+          singer.style.left = cx-width*81/86 + "px";
+          singer.innerHTML = `<svg viewBox="0 0 162 86">
+            <g class="partner"><use href="#singer" width="86" height="86"/></g>
+            <g class="partner"><use href="#singer" x="76" width="86" height="86" style="--shell:${colors[(i+1)%5]}"/></g>
+            <path fill="#ff7395" stroke="#4c2821" stroke-width="2" d="M81 42C63 30 76 23 81 30C86 23 99 30 81 42Z"/>
+          </svg>`;
+        } else {
+          singer.innerHTML = '<svg viewBox="0 0 86 86"><use href="#singer"/></svg>';
+        }
         chorus.append(singer);
         if (reduced.matches) {
           singer.style.transform = `translateX(${sign*gap}px)`;
+          continue;
+        }
+        if (joined) {
+          const delay = (i%3)*65;
+          singer.querySelectorAll(".partner").forEach((partner, j) => {
+            const dir = j ? 1 : -1;
+            const start = (j ? w-cx+width : -cx-width)*86/width;
+            const outside = `translate(${start}px,${dir*60}px) rotate(${dir*20}deg)`;
+            partner.style.transformOrigin = (j ? 119 : 43) + "px 37px";
+            partner.animate([
+              {transform: outside},
+              {transform: `translateX(${dir*25}px) rotate(${-dir*14}deg)`, offset: .15},
+              {transform: "none", offset: .23},
+              {transform: "none", offset: .88},
+              {transform: outside}
+            ], {duration: 4460, delay, fill: "both", easing: "linear"});
+          });
+          singer.querySelector("path").animate([
+            {opacity: 0, offset: 0}, {opacity: 1, offset: .045},
+            {opacity: 1, offset: .94}, {opacity: 0}
+          ], {duration: 3030, delay: 960+delay, fill: "both"});
           continue;
         }
         const step = (offset, dx, dy, tilt) => ({
@@ -585,7 +618,7 @@
   let taps = 0, cooldown, releaseTimer, showerTimer, stopAir, flight;
 
   // Scatter in loose cells to reach all four edges, even on an ultrawide.
-  function showerGifts() {
+  function showerGifts(originX, originY) {
     const w = innerWidth, h = innerHeight;
     const pitch = Math.max(w < 600 ? 59 : 88, Math.sqrt(w*h/190));
     const cols = Math.ceil(w/pitch), rows = Math.ceil(h/pitch);
@@ -595,21 +628,21 @@
       for (let col = 0; col < cols; col++) {
         const x = (col + .22 + Math.random() * .56) * w / cols;
         const y = (row + .22 + Math.random() * .56) * h / rows;
-        const distance = Math.hypot(x/w - .5, y/h - .5);
+        const distance = Math.hypot((x-originX)/w, (y-originY)/h);
         const kind = gifts[Math.floor(Math.random() * gifts.length)];
         const gift = makeGift(pieces, kind);
         const tilt = Math.random() * 56 - 28;
         const size = Math.min(2.6, pitch/45) * (.58 + Math.random()*.58);
         const pose = (dx, dy, scale) => `translate(${x+dx}px,${y+dy}px) rotate(${tilt}deg) scale(${scale*size})`;
         const still = pose(0, 0, 1);
-        gift.style.transform = still;
+        gift.style.transform = reduced.matches ? still : "scale(0)";
         if (!reduced.matches) {
           gift.animate([
-            {transform: pose((w/2-x)*.75, (h/2-y)*.75, .05), opacity: 0},
+            {transform: pose(originX-x, originY-y, .1), opacity: .9},
             {transform: still, opacity: 1, offset: .26},
             {transform: pose(tilt*.3, -12, 1), opacity: 1, offset: .72},
             {transform: pose(tilt*.6, 50, .6), opacity: 0}
-          ], {duration: 2800, delay: distance*670 + Math.random()*250, fill: "both", easing: "ease-out"});
+          ], {duration: 2800, delay: distance*110 + Math.random()*130, fill: "forwards", easing: "ease-out"});
         }
       }
     }
@@ -655,9 +688,131 @@
     fire.level.gain.setTargetAtTime(.045 + heat * .19, ctx.currentTime, .19);
   }
 
+  // Keep a low-resolution field of heat only during the effect. Each
+  // frame lifts the previous one through overlapping eddies. Fresh heat
+  // travels from the mouth before a surface starts to burn on its own.
+  function flameField() {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    const ratio = Math.min(.85, Math.sqrt(240000 / (innerWidth * innerHeight)));
+    const w = canvas.width = Math.ceil(innerWidth * ratio);
+    const h = canvas.height = Math.ceil(innerHeight * ratio);
+    const image = ctx.createImageData(w, h);
+    const temperature = new Float32Array(w*h);
+    const currents = new Float32Array(w*h);
+    const sources = [];
+    const sparks = [];
+    let frame, last = 0;
+    inferno.append(canvas);
+
+    // Cache the turbulence. Offset it upward through the screen over time.
+    for (const step of [3, 9, 24]) {
+      const stride = Math.ceil(w/step)+1;
+      const noise = Float32Array.from({length: stride*(Math.ceil(h/step)+1)}, () => Math.random()-.5);
+      for (let y = 0; y < h; y++) {
+        const v = (y%step)/step;
+        for (let x = 0; x < w; x++) {
+          const u = (x%step)/step;
+          const n = Math.floor(y/step)*stride + Math.floor(x/step);
+          const a = noise[n]*(1-u) + noise[n+1]*u;
+          const b = noise[n+stride]*(1-u) + noise[n+stride+1]*u;
+          currents[y*w+x] += (a*(1-v)+b*v)*Math.sqrt(step)*.64;
+        }
+      }
+    }
+
+    function kindle(x,y,radius,power) {
+      const r2 = radius * radius;
+      const endX = Math.min(w,x+radius), endY = Math.min(h,y+radius);
+      for (let j = Math.max(0, Math.floor(y-radius)); j < endY; j++) {
+        for (let i = Math.max(0, Math.floor(x-radius)); i < endX; i++) {
+          const falloff = 1 - ((j-y)**2 + (i-x)**2)/r2;
+          if (falloff > 0) temperature[j*w+i] = Math.max(temperature[j*w+i], power*falloff);
+        }
+      }
+    }
+
+    function draw(now) {
+      frame = requestAnimationFrame(draw);
+      if (now-last < 22) return;
+      last = now;
+      const drift = Math.floor(now*.08);
+      const pixels = image.data;
+      const current = sources.at(-1);
+      for (let y = 0; y < h; y++) {
+        const row = ((y+drift)%h)*w;
+        const row2 = ((y+drift*2+97)%h)*w;
+        const aboveMouth = current && now-current.time < 1150 && y < current.my;
+        for (let x = 0; x < w; x++) {
+          const i = y*w+x;
+          const dx = currents[row+x], dy = currents[row2+x];
+          const from = i + Math.max(1,Math.round(3.3 + dy*1.8))*w + Math.round(dx*1.9);
+          let t = 0;
+          if (from < temperature.length - 1 && x > 2 && x < w-3) {
+            t = (temperature[from]*.72 + (temperature[from-1]+temperature[from+1])*.14)*.957 - .013;
+          }
+          // Keep rising heat behind the face, leaving the mouth visible.
+          if (aboveMouth && Math.abs(x-current.mx) < current.radius) {
+            t *= Math.max(0,1-(current.my-y)/current.radius);
+          }
+          temperature[i] = Math.max(0,t);
+          const p = i*4;
+          if (t <= 0) { pixels[p+3] = 0; continue; }
+          pixels[p] = 155 + t*530;
+          pixels[p+1] = t*255 - 18;
+          pixels[p+2] = t*283 - 166;
+          pixels[p+3] = t*600;
+        }
+      }
+      for (let i = sources.length-1; i >= 0; i--) {
+        const s = sources[i], age = now-s.time;
+        if (age > 3100) { sources.splice(i,1); continue; }
+        const vx = s.x-s.mx, vy = s.y-s.my;
+        if (age < 870) {
+          const length = Math.min(1,age/245);
+          for (let j = 0; j < 72; j++) {
+            const u = ((j+Math.random())/72)*length;
+            const r = 4+u*17;
+            const curl = Math.sin(14*u-now*.014)*u*12;
+            const x = s.mx+vx*u+curl+(Math.random()-.5)*r;
+            const y = s.my+vy*u+curl*.6+(Math.random()-.5)*r;
+            kindle(x,y,r*(.32+.48*Math.random()),(1.24-.38*u)*Math.min(1,(870-age)/169));
+          }
+        }
+        if (age < 245) continue;
+        if (!s.lit) {
+          s.lit = true;
+          s.ignite();
+        }
+        const power = Math.min(1,(3100-age)/1000);
+        for (let j = 0; j < 28; j++) {
+          const x = s.x+(Math.random()-.5)*Math.min(w*.21,105);
+          kindle(x,s.y+Math.random()*7,3+Math.random()*11,power*(.6+Math.random()*.8));
+          if (Math.random() < .035) sparks.push({x, y:s.y, dx:Math.random()*3-1.5, life:Math.random()*33});
+        }
+      }
+      ctx.putImageData(image,0,0);
+      for (let i = sparks.length-1; i >= 0; i--) {
+        const spark = sparks[i];
+        if (--spark.life < 0) { sparks.splice(i,1); continue; }
+        spark.x += spark.dx;
+        spark.y -= 1+Math.random()*3;
+        ctx.fillStyle = spark.life > 16 ? "#ffdb77" : "#ff7129";
+        ctx.fillRect(spark.x,spark.y,1,2);
+      }
+    }
+    frame = requestAnimationFrame(draw);
+    return {
+      emit(mx,my,x,y,radius,ignite) {
+        sources.push({mx:mx*ratio, my:my*ratio, x:x*ratio, y:y*ratio, radius:radius*ratio, time:performance.now(), ignite});
+      },
+      stop() { cancelAnimationFrame(frame); canvas.remove(); }
+    };
+  }
+
   // Wind up a breath, then sweep the flame across the chassis. Keep the
   // button at home so the original tap target works throughout the effect.
-  let meltTimer, breathTimer, windSource;
+  let breathDelay, breathTimer, windSource, flames;
   function breathe() {
     if (reduced.matches || diskButton.classList.contains("breathing")) return;
     // Take a breath while flying to each new position. Aim the jet at
@@ -668,6 +823,7 @@
       [document.querySelector(".primary"), .62, .68, .18, .18],
       [machine, .77, .65, .7, .45]
     ];
+    flames = flameField();
     let index = 0;
     function exhale() {
       const [target, u, v, tx, ty] = stops[index++ % stops.length];
@@ -680,21 +836,17 @@
       const unit = home.width * swell / 72;
       const dx = hitX-x, dy = hitY-y-6*unit;
       diskButton.style.setProperty("--aim", Math.atan2(-dx,dy) + "rad");
-      diskButton.style.setProperty("--reach", Math.hypot(dx,dy)/(137*unit));
       diskButton.style.setProperty("--dx", (x-home.left-home.width/2) + "px");
       diskButton.style.setProperty("--dy", (y-home.top-home.height/2) + "px");
       diskButton.style.setProperty("--swell", swell);
       diskButton.classList.add("breathing");
-      whoosh();
-      meltTimer = setTimeout(() => {
-        if (target === machine) machine.classList.add("melting");
-        const flame = document.createElement("i");
-        flame.style.left = hitX + "px";
-        flame.style.top = hitY + "px";
-        inferno.append(flame);
-        flame.animate([{opacity: 0}, {opacity: 1, offset: .1}, {opacity: 1, offset: .76},
-          {opacity: 0}], 3700).onfinish = () => flame.remove();
-      }, 680);
+      breathDelay = setTimeout(() => {
+        flames.emit(x, y+6*unit, hitX, hitY, 26*unit, () => {
+          fireSound(heatStep/maxHeat);
+          whoosh();
+          if (target === machine) machine.classList.add("melting");
+        });
+      }, 490);
     }
     function whoosh() {
       const ctx = soundContext();
@@ -707,10 +859,10 @@
       wind.frequency.setValueAtTime(430, now);
       wind.frequency.exponentialRampToValueAtTime(2350, now + .32);
       wind.frequency.exponentialRampToValueAtTime(320, now + .7);
-      level.gain.setValueCurveAtTime(new Float32Array([0,.06,0,.19,.16,.12,.14,.11,.08,0]), now, 1.67);
+      level.gain.setValueCurveAtTime(new Float32Array([0,.07,.16,.12,.14,.11,.08,0]), now, .97);
       source.connect(wind).connect(level).connect(output);
       source.start(now);
-      source.stop(now + 1.68);
+      source.stop(now + 1.01);
       windSource = source;
     }
     exhale();
@@ -725,12 +877,14 @@
     diskButton.dataset.pressure = 1 + Math.ceil(4 * heat);
     inferno.style.setProperty("--heat", heat);
     inferno.classList.add("burning");
-    fireSound(heat);
+    if (fire) fireSound(heat);
     if (heatStep >= 4) breathe();
-    if (heatStep === maxHeat) {
+    if (heatStep === maxHeat && !reduced.matches) {
       inferno.classList.add("peak");
-      note(155, 38, 0, 1.25, "triangle");
-      note(85, 43, .07, 1.55);
+      if (machine.classList.contains("melting")) {
+        note(155, 38, 0, 1.25, "triangle");
+        note(85, 43, .07, 1.55);
+      }
     }
     // Even a flurry of taps takes a few seconds to reach full blaze.
     heatTimer = setTimeout(() => {
@@ -745,7 +899,9 @@
     delete diskButton.dataset.pressure;
     diskButton.classList.remove("inflating");
     clearTimeout(heatTimer);
-    clearTimeout(meltTimer);
+    clearTimeout(breathDelay);
+    flames?.stop();
+    flames = null;
     clearInterval(breathTimer);
     windSource?.stop();
     windSource = null;
@@ -754,7 +910,6 @@
     heatTimer = null;
     heatStep = 0;
     inferno.classList.remove("burning", "peak");
-    inferno.replaceChildren();
     if (fire) {
       fire.level.gain.setTargetAtTime(0, context.currentTime, .22);
       fire.source.stop(context.currentTime + 1.1);
@@ -777,7 +932,7 @@
     resetPressure();
     if (reduced.matches) {
       react("love", 800);
-      showerGifts();
+      showerGifts(innerWidth/2, innerHeight/2);
       return;
     }
     react("love", 0);
@@ -789,27 +944,25 @@
     const frame = (offset, cx, cy, tilt, size) => ({
       offset, transform: `translate(${cx-x}px,${cy-y}px) rotate(${tilt}deg) scale(${size})`
     });
-    const duration = 4250, releaseTime = .46;
-    const left = Math.max(56, w*.12), right = w-left;
-    const top = Math.max(65, h*.12), bottom = h-top;
+    const duration = 2180, releaseTime = .62;
+    const right = w - Math.max(72, w*.13), top = Math.max(76, h*.15);
     flight = disk.animate([
       {offset: 0, transform: start},
-      frame(.1, left, h*.32, -42, 1.76),
-      frame(.19, w*.36, top, 9, 1.6),
-      frame(.31, right, h*.24, 40, 1.85),
-      frame(.38, right, h*.56, 60, 1.52),
-      frame(releaseTime, w/2, h/2, 0, 2.1),
-      frame(.59, left, h*.7, -35, 1.7),
-      frame(.68, w*.34, bottom, 12, 1.5),
-      frame(.81, right, h*.76, 35, 1.8),
-      frame(.91, w*.63, h*.42, -15, 1.35),
+      frame(.19, x - Math.min(100, w*.08), Math.min(y, h*.32), -20, 1.8),
+      frame(.38, w*.55, top+28, 16, 1.6),
+      frame(.55, right, top, 6, 1.85),
+      frame(releaseTime, right, top, 0, 2.25),
+      frame(.65, right, top, 0, 0),
+      frame(.8, x, y, 0, 0),
+      frame(.92, x, y, 0, 1.19),
       frame(1, x, y, 0, 1)
     ].map(key => ({ ...key, easing: "ease-in-out" })), duration);
     releaseTimer = setTimeout(() => {
       stopAir?.();
       stopAir = null;
       delete diskButton.dataset.pressure;
-      showerGifts();
+      note(450, 90, 0, .15);
+      showerGifts(right, top);
     }, duration * releaseTime);
     flight.onfinish = () => {
       flight = null;
