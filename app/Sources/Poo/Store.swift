@@ -151,6 +151,7 @@ final class Store {
             diskGuard = LowDiskGuard(store: self)
             diskGuard?.start()
             startLive()
+            AIUsageMonitor.shared.start()
         }
     }
 
@@ -684,6 +685,7 @@ final class Store {
         diskGuard = LowDiskGuard(store: self)
         diskGuard?.start()
         startLive()
+        AIUsageMonitor.shared.start()
     }
 
     // MARK: Ask your agent

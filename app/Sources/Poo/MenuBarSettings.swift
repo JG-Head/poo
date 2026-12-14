@@ -7,6 +7,14 @@ struct MenuBarSettingsView: View {
     @AppStorage("showInMenuBar") private var showInMenuBar = true
     @AppStorage("menuShowsMonitor") private var showsMonitor = true
     @AppStorage("menuShowsUsage") private var showsUsage = true
+    @AppStorage(AIUsageMonitor.enabledKey) private var showsAI = true
+    @AppStorage("aiAlert50") private var alert50 = true
+    @AppStorage("aiAlert75") private var alert75 = true
+    @AppStorage("aiAlert90") private var alert90 = true
+    @AppStorage("aiAlertResets") private var alertResets = true
+    @AppStorage("aiAlertResetSoon") private var alertResetSoon = true
+    @AppStorage("aiAlertCredits") private var alertCredits = true
+    @AppStorage("aiAlertSignedOut") private var alertSignedOut = true
 
     private static let thresholds = ["5%", "10%", "15%", "20%", "10G", "20G", "50G"]
 
@@ -63,6 +71,35 @@ struct MenuBarSettingsView: View {
                 Text("System monitor")
             } footer: {
                 Text("Measured only while the panel is open.")
+                    .textStyle(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("AI limits from CodexBar", isOn: $showsAI)
+                    .onChange(of: showsAI) { _, on in if on { Task { await AIUsageMonitor.shared.refresh(force: true) } } }
+                LabeledContent("Notify at") {
+                    HStack {
+                        Toggle(isOn: $alert50) { Text(verbatim: "50%") }
+                        Toggle(isOn: $alert75) { Text(verbatim: "75%") }
+                        Toggle(isOn: $alert90) { Text(verbatim: "90%") }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+                .disabled(!showsAI)
+                Toggle("When a limit resets, with how much you had used", isOn: $alertResets).disabled(!showsAI)
+                Toggle("When a weekly limit resets soon with quota unused", isOn: $alertResetSoon).disabled(!showsAI)
+                Toggle("When reset credits are about to expire", isOn: $alertCredits).disabled(!showsAI)
+                Toggle("When an account stops reporting (signed out)", isOn: $alertSignedOut).disabled(!showsAI)
+                HStack {
+                    Text(CodexBarCLI.binary == nil ? "CodexBar is not installed." : "Accounts are connected in CodexBar.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(CodexBarCLI.binary == nil ? "Get CodexBar" : "Open CodexBar") { AIUsageSection.openCodexBar() }
+                }
+            } header: {
+                Text("AI limits")
+            } footer: {
+                Text("Poo reads CodexBar every 5 minutes, also with the panel closed, so alerts arrive on time.")
                     .textStyle(.caption)
                     .foregroundStyle(.secondary)
             }
