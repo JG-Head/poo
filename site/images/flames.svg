@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 210" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="fire" x2="0" y2="1">
+      <stop stop-color="#ff5124"/><stop offset=".6" stop-color="#ff940f"/><stop offset="1" stop-color="#ffdf3e"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fire)" stroke="#da3117" stroke-width="6" stroke-linejoin="round" d="M-6 97
+    Q10 94 16 71Q39 85 31 127C82 101 18 57 81 8C61 70 128 78 105 140
+    Q142 117 131 82Q168 104 155 156C208 127 163 96 200 62Q196 99 235 117
+    C210 61 274 57 255 14C327 62 250 81 300 130Q298 88 333 69Q309 118 354 151
+    C349 119 377 115 368 82Q404 96 396 139C447 110 380 54 451 3
+    C432 59 478 58 465 113Q485 103 479 77Q491 97 506 97V220H-6Z"/>
+  <path fill="#fff497" d="M-5 170Q15 161 11 139Q41 154 39 182Q73 151 70 99
+    Q101 134 83 182Q115 173 126 141Q142 162 139 196Q184 191 206 130
+    Q223 158 221 180Q262 168 261 103Q300 151 279 186Q314 172 323 140
+    Q325 176 365 188Q382 176 382 153Q396 166 400 187Q445 154 435 87
+    Q474 132 449 184Q468 185 478 155Q490 170 505 170V215H-5Z"/>
+  <path fill="#ffd85c" stroke="#ff5913" stroke-width="3" d="M140 60q-21-7-9-32q21 16 9 32M322 48q-11-9 12-27q4 23-12 27M29 44q-15-3-11-17q15 4 11 17"/>
+</svg>

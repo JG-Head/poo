@@ -83,6 +83,7 @@
 </style>
 </head>
 <body>
+  <div class="inferno" aria-hidden="true"><i></i><i></i></div>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <linearGradient id="chocolate" x2="0" y2="1">
@@ -209,7 +210,7 @@
             </defs>
             <g stroke="#37251e" stroke-width="3" stroke-linejoin="round">
               <path d="M5 40 10 14Q11 6 19 6H53Q61 6 62 14L67 40V48Q67 57 58 57H14Q5 57 5 48Z" fill="#80899f"/>
-              <path d="M5 39 10 13Q11 5 19 5H53Q61 5 62 13L67 39Q68 47 59 47H13Q4 47 5 39Z" fill="url(#metal)"/>
+              <path class="casing" d="M5 39 10 13Q11 5 19 5H53Q61 5 62 13L67 39Q68 47 59 47H13Q4 47 5 39Z" fill="url(#metal)"/>
               <path d="M14 18Q14 10 21 10H36" stroke="white" fill="none" stroke-linecap="round"/>
               <path d="M15 52H35" stroke-linecap="round" stroke-width="2.6"/>
             </g>
@@ -271,6 +272,10 @@
     </div>
     <div class="machine cleanup-zone" aria-describedby="guide" role="group" aria-label="Clean the inside of the MacBook">
       <img class="mac" src="images/mac.webp" width="1705" height="923" draggable="false" alt="Inside a MacBook with twin fans, copper heat pipes, a processor, SSD and four battery cells">
+      <svg class="impact" viewBox="0 0 180 140" aria-hidden="true">
+        <path fill="#ffdd74" stroke="#713920" stroke-width="3" stroke-linejoin="round" d="M90 50L113 17 108 52 151 42 116 72 144 103 100 91 82 123 74 92 28 107 62 72 28 37 74 52 73 21Z"/>
+        <path fill="none" stroke="#24191e" stroke-width="4" stroke-linejoin="round" d="M3 12L45 45 39 57 90 70 127 38 144 41 174 12M90 70L103 99 99 110 116 138M90 70L66 93 54 88 22 124M90 70L77 42 87 33 80 2M90 70L129 77 135 89 178 96M39 57L22 67M127 38L123 17M66 93L72 116"/>
+      </svg>
       <div class="fan left"></div><div class="fan right"></div>
       <div class="mess"></div>
       <div class="cleaner" aria-hidden="true"><img src="images/cleaner.svg" alt="" draggable="false"></div>

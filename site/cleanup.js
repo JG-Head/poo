@@ -447,6 +447,15 @@
     chip: '<path d="M7 2v20M12 2v20M17 2v20M2 7h20M2 12h20M2 17h20"/><rect x="4" y="4" width="16" height="16" rx="3" fill="#55c3a0"/><rect x="8" y="8" width="8" height="8" rx="2" fill="#ffe393"/>',
     file: '<path fill="#fff7db" d="M5 2H14L20 8V22H5Z"/><path fill="#a4d6ff" d="M14 2V8H20"/><path d="M9 12H16M9 16H14"/>'
   };
+  function makeGift(parent, kind) {
+    const gift = document.createElement("span");
+    gift.className = "gift";
+    gift.setAttribute("aria-hidden", "true");
+    gift.innerHTML = `<svg viewBox="0 0 24 24" stroke="#542e28" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${gifts[kind]}</svg>`;
+    parent.append(gift);
+    return gift;
+  }
+
   function thankYou() {
     react("love", 1700);
     diskButton.classList.add("thankful");
@@ -459,11 +468,7 @@
     const mobile = innerWidth < 640;
     const pieces = ["heart", "chip", "heart", "file", "heart", "heart", "chip", "heart", "file", "heart"];
     pieces.forEach((kind, i) => {
-      const gift = document.createElement("span");
-      gift.className = "gift";
-      gift.setAttribute("aria-hidden", "true");
-      gift.innerHTML = `<svg viewBox="0 0 24 24" stroke="#542e28" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${gifts[kind]}</svg>`;
-      diskButton.append(gift);
+      const gift = makeGift(diskButton, kind);
       const lane = (i % 5) - 2 + (i < 5 ? -.24 : .24);
       const dx = mobile ? 60 + lane * 46 : lane * 74;
       const height = (mobile ? 100 : 142) - Math.abs(lane) * 26 + (i < 5 ? 25 : 0);
@@ -478,19 +483,254 @@
       gift.animate(frames, {duration: 1050, delay: i*37, fill: "backwards"}).onfinish = () => gift.remove();
     });
   }
-  const hasCleanSpot = () => Number(meter.getAttribute("aria-valuenow")) > 0;
-  diskButton.onpointerenter = e => {
-    if (e.pointerType === "mouse" && hasCleanSpot() && !diskButton.classList.contains("thankful")) react("wink", 480);
-  };
-  diskButton.onclick = () => {
-    if (!hasCleanSpot()) {
-      react("angry", 1200);
-      note(165, 78, 0, .24, "triangle");
-      note(127, 57, .125, .32, "triangle");
+  // A little air underneath a rubbery, fluttering whistle. Fade both out
+  // together on impact or interruption.
+  function balloonSound() {
+    const ctx = soundContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const air = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
+    air.buffer = noiseBuffer(ctx);
+    air.loop = true;
+    filter.type = "bandpass";
+    filter.frequency.value = 1550;
+    const reed = ctx.createOscillator(), level = ctx.createGain();
+    reed.type = "triangle";
+    const pitches = Float32Array.from({length: 300}, (_, i) => {
+      const t = i / 299;
+      return 670 + 290 * Math.sin(13*t) + 95 * Math.sin(152*t) - 280*t;
+    });
+    reed.frequency.setValueCurveAtTime(pitches, now, 1.25);
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(.059, now + .025);
+    air.connect(filter).connect(level);
+    reed.connect(level).connect(output);
+    air.start(now);
+    reed.start(now);
+    return () => {
+      const end = ctx.currentTime;
+      level.gain.cancelScheduledValues(end);
+      level.gain.setTargetAtTime(0, end, .016);
+      air.stop(end + .08);
+      reed.stop(end + .08);
+    };
+  }
+
+  const inferno = document.querySelector(".inferno");
+  const impact = document.querySelector(".impact");
+  const machine = document.querySelector(".machine");
+  let taps = 0, cooldown, crashTimer, stopAir, flight, crack;
+
+  function burst() {
+    const radius = Math.min(machine.clientWidth * .45, 285);
+    for (let i = 0; i < 20; i++) {
+      const heart = makeGift(machine, "heart");
+      const angle = Math.PI * i / 10;
+      const distance = radius * (i % 2 ? .62 : 1);
+      const x = Math.cos(angle) * distance, y = Math.sin(angle) * distance * .76;
+      const size = i % 2 ? .92 : 1.36;
+      heart.animate([
+        {transform: "scale(.1)"},
+        {transform: `translate(${x*.8}px,${y*.8-30}px) rotate(${x*.18}deg) scale(${size})`, offset: .45},
+        {opacity: 1, offset: .64},
+        {transform: `translate(${x}px,${y+44}px) rotate(${x*.25}deg) scale(.45)`, opacity: 0}
+      ], {duration: 950 + (i%3)*85, easing: "ease-out"}).onfinish = () => heart.remove();
+    }
+    note(430, 66, 0, .16, "triangle");
+    [784, 988, 1175, 1568].forEach((pitch, i) => bell(pitch, i * .055));
+  }
+
+  // A continuous low rush with irregular bursts of dry, bright crackle.
+  // Mix it once so rapid taps only change the volume of a single source.
+  let fireBuffer, fire;
+  function fireSound(heat) {
+    const ctx = soundContext();
+    if (!ctx) return;
+    if (!fireBuffer) {
+      const rate = ctx.sampleRate;
+      fireBuffer = ctx.createBuffer(1, rate * 4, rate);
+      const samples = fireBuffer.getChannelData(0);
+      let rumble = 0, hiss = 0, spark = 0, decay = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const noise = Math.random() * 2 - 1;
+        rumble += (noise - rumble) * .023;
+        hiss += (noise - hiss) * .21;
+        if (Math.random() < 32 / rate) {
+          spark = .08 + .74 * Math.random() ** 3;
+          decay = Math.exp(-1 / (rate * (.001 + Math.random() * .009)));
+        }
+        const swell = .8 + .12 * Math.sin(i * 14 / rate) + .08 * Math.sin(i * 33 / rate);
+        samples[i] = (rumble * 3.2 + hiss * .24) * swell + noise * spark;
+        spark *= decay;
+      }
+    }
+    if (!fire) {
+      const source = ctx.createBufferSource(), level = ctx.createGain();
+      source.buffer = fireBuffer;
+      source.loop = true;
+      level.gain.value = 0;
+      source.connect(level).connect(output);
+      source.start();
+      fire = {source, level};
+    }
+    fire.level.gain.setTargetAtTime(.045 + heat * .19, ctx.currentTime, .19);
+  }
+
+  const maxHeat = 9, heatInterval = 380;
+  let heatStep = 0, heatTimer;
+  function stoke() {
+    heatStep++;
+    const heat = heatStep / maxHeat;
+    diskButton.dataset.pressure = 1 + Math.ceil(4 * heat);
+    inferno.style.setProperty("--heat", heat);
+    inferno.classList.add("burning");
+    fireSound(heat);
+    if (heatStep === maxHeat) {
+      inferno.classList.add("peak");
+      note(155, 38, 0, 1.25, "triangle");
+      note(85, 43, .07, 1.55);
+    }
+    // Even a flurry of taps takes a few seconds to reach full blaze.
+    heatTimer = setTimeout(() => {
+      heatTimer = null;
+      if (heatStep < taps - 1) stoke();
+    }, heatInterval);
+  }
+
+  function resetPressure() {
+    clearTimeout(cooldown);
+    taps = 0;
+    delete diskButton.dataset.pressure;
+    diskButton.classList.remove("inflating");
+    clearTimeout(heatTimer);
+    heatTimer = null;
+    heatStep = 0;
+    inferno.classList.remove("burning", "peak");
+    if (fire) {
+      fire.level.gain.setTargetAtTime(0, context.currentTime, .22);
+      fire.source.stop(context.currentTime + 1.1);
+      fire = null;
+    }
+  }
+
+  function cancelGesture() {
+    resetPressure();
+    clearTimeout(crashTimer);
+    stopAir?.();
+    flight?.cancel();
+    crack?.cancel();
+    machine.querySelectorAll(".gift").forEach(el => el.remove());
+    stopAir = flight = crack = null;
+  }
+
+  function launch() {
+    const start = getComputedStyle(disk).transform;
+    resetPressure();
+    if (reduced.matches) {
+      react("love", 800);
+      bell(1047);
+      bell(1568, .085);
       return;
     }
-    if (Number(meter.getAttribute("aria-valuenow")) === laptop.length) {
-      thankYou();
+    react("love", 0);
+    diskButton.dataset.pressure = 5;
+    stopAir = balloonSound();
+    const home = diskButton.getBoundingClientRect();
+    const x = home.left + home.width / 2, y = home.top + home.height / 2;
+    const hit = impact.getBoundingClientRect();
+    const hitX = hit.left + hit.width/2, hitY = hit.top + hit.height/2;
+    const top = Math.max(76, y - 325);
+    const left = Math.max(65, x - 390), right = Math.min(innerWidth - 65, x + 460);
+    const frame = (offset, cx, cy, tilt, size) => ({
+      offset, transform: `translate(${cx-x}px,${cy-y}px) rotate(${tilt}deg) scale(${size})`
+    });
+    // Pop into hearts on the processor, then reappear at the meter.
+    const duration = 1740, impactTime = .72;
+    flight = disk.animate([
+      {offset: 0, transform: start},
+      frame(.12, left, (top+y)/2, -53, 1.85),
+      frame(.23, x, top, 38, 1.65),
+      frame(.39, right, Math.min(y + 40, innerHeight - 65), 105, 1.5),
+      frame(.52, right - 62, top + 48, -43, 1.34),
+      frame(impactTime, hitX, hitY, -12, 1.65),
+      frame(.755, hitX, hitY, 0, 0),
+      frame(.81, x, y, 0, 0),
+      frame(.89, x, y - 19, 8, 1.04),
+      frame(1, x, y, 0, 1)
+    ].map(key => ({ ...key, easing: "ease-in-out" })), duration);
+    crashTimer = setTimeout(() => {
+      stopAir?.();
+      stopAir = null;
+      delete diskButton.dataset.pressure;
+      burst();
+      crack = impact.animate([
+        {opacity: 1, scale: ".35"}, {opacity: 1, scale: "1.1", offset: .09},
+        {opacity: 1, scale: "1", offset: .18}, {opacity: 1, offset: .68}, {opacity: 0}
+      ], 1250);
+      crack.onfinish = () => { crack = null; };
+    }, duration * impactTime);
+    flight.onfinish = () => {
+      flight = null;
+      react("cheer", 800);
+    };
+  }
+
+  function pump(clean) {
+    clearTimeout(cooldown);
+    taps = Math.min(taps + 1, clean ? 5 : maxHeat + 1);
+    const pendingHeat = clean ? 0 : taps - 1 - heatStep;
+    cooldown = setTimeout(() => {
+      if (taps > 1) react(health.dataset.mood, 0);
+      resetPressure();
+    }, clean ? 1150 : pendingHeat * heatInterval + (taps > maxHeat ? 2700 : 1550));
+    if (taps === 1) return;
+    if (!clean) {
+      react("angry", 0);
+      if (!heatTimer && heatStep < maxHeat) stoke();
+      return;
+    }
+    diskButton.dataset.pressure = taps;
+    react("love", 0);
+    diskButton.classList.add("inflating");
+    note(110 * taps, 155 * taps, 0, .19, "triangle");
+    if (taps === 5) {
+      clearTimeout(cooldown);
+      cooldown = setTimeout(launch, 185);
+    }
+  }
+
+  function interrupt() {
+    if (taps || flight || crack) {
+      cancelGesture();
+      react(health.dataset.mood, 0);
+    }
+  }
+  window.addEventListener("keydown", e => { if (e.key === "Escape") interrupt(); });
+  window.addEventListener("blur", interrupt);
+  document.addEventListener("visibilitychange", interrupt);
+
+  diskButton.onpointerenter = e => {
+    if (flight || taps || diskButton.classList.contains("thankful")) return;
+    if (e.pointerType === "mouse" && meter.getAttribute("aria-valuenow") !== "0") react("wink", 480);
+  };
+  diskButton.onkeydown = e => {
+    if (e.repeat && e.key === "Enter") e.preventDefault();
+  };
+  diskButton.onclick = () => {
+    if (flight || (taps === 5 && diskButton.classList.contains("inflating"))) return;
+    const count = Number(meter.getAttribute("aria-valuenow"));
+    if (!count) {
+      pump(false);
+      if (taps === 1) {
+        react("angry", 1200);
+        note(165, 78, 0, .24, "triangle");
+        note(127, 57, .125, .32, "triangle");
+      }
+      return;
+    }
+    if (count === laptop.length) {
+      pump(true);
+      if (taps === 1) thankYou();
       return;
     }
     react("love", 1200);
@@ -499,6 +739,7 @@
   };
 
   function updateDisk(remaining, score, spot) {
+    interrupt();
     const count = laptop.length - remaining;
     const mood = count < 3 ? "sad" : count < 7 ? "neutral" : "happy";
     const previous = Number(meter.getAttribute("aria-valuenow"));
@@ -508,7 +749,9 @@
     Array.from(meter.children).forEach((cell, i) => cell.classList.toggle("lit", i < count));
     readout.textContent = (remaining ? "" : "Sparkling clean! ") + score / 10 + " GB cleaned so far";
     health.title = readout.textContent;
-    diskButton.title = readout.textContent + " · Tap the disk";
+    const hint = !remaining ? "Tap repeatedly to fill with love" : !count ? "Tap repeatedly to heat up" : "Tap the disk";
+    diskButton.title = readout.textContent + " · " + hint;
+    diskButton.setAttribute("aria-label", "Cheer up the disk. " + hint);
     if (count < previous && score) react("alarm", 850);
     else if (!spot) react(mood, 0);
     else if (!remaining) react("cheer", 1800);
@@ -576,7 +819,7 @@
     }
 
     function refill() {
-      if (document.hidden) {
+      if (document.hidden || (!isFooter && (taps > 1 || flight))) {
         refillTimer = setTimeout(refill, 2000);
         return;
       }
@@ -752,7 +995,7 @@
     return reset;
   }
 
-  const resetLaptop = setupZone(document.querySelector(".machine"), laptop);
+  const resetLaptop = setupZone(machine, laptop);
   const resetFooter = setupZone(document.querySelector(".scatter"), scatter);
   replay.onclick = () => {
     resetLaptop();
