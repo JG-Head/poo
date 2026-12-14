@@ -909,8 +909,8 @@ fn worktree_admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &
 fn remove_worktree(item: &Item, cat: &Catalog, opts: &CleanOptions, notes: &mut Vec<String>) -> Result<bool, String> {
     let mut made: Option<(String, String)> = None;
     let res = remove_worktree_steps(item, cat, opts, notes, &mut made);
-    // Kept: the files are still in the worktree, so a copy would only crowd the budget (and
-    // a retry makes another).
+    // Refused before git ran: the files are still in the worktree, so a copy would only crowd
+    // the budget (and a retry makes another). A failed `git worktree remove` keeps it (above).
     if let (Err(_), Some((id, note))) = (&res, made) {
         let _ = crate::backup::prune(&[id], None, true, false);
         notes.retain(|n| *n != note);
@@ -1122,9 +1122,12 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     // 5. Remove. What is left is committed, stashed, ignored or known build output, so
     // --force only skips git's refusal over untracked build folders.
     if let Err(e) = git_out(&repo, &["worktree", "remove", "--force", &registered]) {
+        // git keeps deleting after an entry it cannot remove, and forgets the worktree: the
+        // files the backup holds may be gone from it now, so the backup stays.
+        let kept = made.take().map(|(id, _)| format!("; its ignored files stay in backup {}", id)).unwrap_or_default();
         return match staged.map(|s| s.undo()) {
-            Some(Err(stuck)) => Err(format!("{}; {}", e, stuck)),
-            _ => Err(e),
+            Some(Err(stuck)) => Err(format!("{}; {}{}", e, stuck, kept)),
+            _ => Err(format!("{}{}", e, kept)),
         };
     }
     notes.extend(erased);
