@@ -576,7 +576,7 @@
     fire.level.gain.setTargetAtTime(.045 + heat * .19, ctx.currentTime, .19);
   }
 
-  const maxHeat = 9, heatInterval = 380;
+  const maxHeat = 9, heatInterval = 570;
   let heatStep = 0, heatTimer;
   function stoke() {
     heatStep++;
@@ -682,7 +682,7 @@
     cooldown = setTimeout(() => {
       if (taps > 1) react(health.dataset.mood, 0);
       resetPressure();
-    }, clean ? 1150 : pendingHeat * heatInterval + (taps > maxHeat ? 2700 : 1550));
+    }, clean ? 1150 : pendingHeat * heatInterval + (taps > maxHeat ? 3450 : 1850));
     if (taps === 1) return;
     if (!clean) {
       react("angry", 0);

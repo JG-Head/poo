@@ -210,7 +210,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   position: absolute; inset: auto -8% 0; height: 30%; transform-origin: bottom;
   transform: translateY(100%); transition: transform 1.15s ease-in;
 }
-.inferno.burning i { transform: translateY(calc(100% - var(--heat) * 100%)); transition: transform .48s ease-out }
+.inferno.burning i { transform: translateY(calc(100% - var(--heat) * 100%)); transition: transform .57s ease-out }
 .inferno i::before {
   content: ""; position: absolute; inset: 0;
   background: url(images/flames.svg) repeat-x bottom / clamp(250px, 43vw, 680px) 100%;
@@ -231,7 +231,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 }
 .inferno.burning::before, .inferno.burning::after {
   --rise: clamp(0%, calc(165% - var(--heat) * 165%), 100%);
-  transition: transform .5s ease-out;
+  transition: transform .57s ease-out;
 }
 .inferno.burning::before { transform: rotate(90deg) translateY(var(--rise)) }
 .inferno.burning::after { transform: rotate(-90deg) translateY(var(--rise)) }
