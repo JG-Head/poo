@@ -12,6 +12,7 @@ struct MenuBarView: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage("menuShowsMonitor") private var showsMonitor = true
     @AppStorage("menuShowsUsage") private var showsUsage = true
+    @AppStorage(AIUsageMonitor.enabledKey) private var showsAI = true
     @State private var monitor = SystemMonitor()
     private var config: MenubarSettings { store.menubar }
 
@@ -68,6 +69,12 @@ struct MenuBarView: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 10)
             }
+            if showsAI {
+                Divider()
+                AIUsageSection(monitor: AIUsageMonitor.shared)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 10)
+            }
             if let e = store.shownError {
                 Divider()
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -99,6 +106,7 @@ struct MenuBarView: View {
         .onAppear {
             store.live?.panelOpened()
             if showsMonitor || showsUsage { monitor.start() }
+            if showsAI { AIUsageMonitor.shared.panelOpened() }
         }
         .onDisappear { monitor.stop() }
         .onChange(of: showsMonitor || showsUsage) { _, on in
