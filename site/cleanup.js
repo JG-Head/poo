@@ -6,7 +6,7 @@
 
   // Extrude rounded cross sections along local Z. Native links and buttons
   // retain their focus, accessible names and original event handlers.
-  for (const key of document.querySelectorAll(".actions > *, .controls button")) {
+  for (const key of document.querySelectorAll(".primary, .secondary, .close-cli, .controls button")) {
     const body = document.createElement("span");
     const face = document.createElement("span");
     body.className = "key-body";
@@ -415,12 +415,23 @@
   let reactionTimer, bounce;
   function react(face, duration = 350) {
     clearTimeout(reactionTimer);
+    diskButton.classList.remove("thankful");
+    diskButton.querySelectorAll(".gift").forEach(el => el.remove());
     disk.dataset.face = face;
     bounce?.cancel();
     if (duration) {
-      reactionTimer = setTimeout(() => { disk.dataset.face = health.dataset.mood; }, duration);
+      reactionTimer = setTimeout(() => {
+        diskButton.classList.remove("thankful");
+        disk.dataset.face = health.dataset.mood;
+      }, duration);
     }
     if (!duration || reduced.matches) return;
+    if (face === "angry") {
+      bounce = disk.animate([0,-4,4,-3,3,0].map(x => ({
+        transform: `translateX(${x}px) rotate(${x}deg)`
+      })), {duration: 320, easing: "ease-in-out"});
+      return;
+    }
     const big = face === "cheer" || face === "love";
     const tilt = face === "alarm" ? 9 : -7;
     bounce = disk.animate([
@@ -431,10 +442,59 @@
     ], { duration: big ? 510 : 300, easing: "ease-out" });
   }
   const diskButton = health.querySelector(".disk-button");
+  // The full disk sends up two handfuls of hearts and tiny computer parts.
+  const gifts = {
+    heart: '<path fill="#ff7894" d="M12 21C-7 9 6-2 12 7C18-2 31 9 12 21Z"/><path stroke="white" d="M6 10Q6 8 8 8"/>',
+    chip: '<path d="M7 2v20M12 2v20M17 2v20M2 7h20M2 12h20M2 17h20"/><rect x="4" y="4" width="16" height="16" rx="3" fill="#55c3a0"/><rect x="8" y="8" width="8" height="8" rx="2" fill="#ffe393"/>',
+    file: '<path fill="#fff7db" d="M5 2H14L20 8V22H5Z"/><path fill="#a4d6ff" d="M14 2V8H20"/><path d="M9 12H16M9 16H14"/>'
+  };
+  function thankYou() {
+    react("love", 1700);
+    diskButton.classList.add("thankful");
+    [659, 784, 988, 1319, 1568].forEach((pitch, i) => bell(pitch, i * .085));
+    if (reduced.matches) return;
+    bounce.cancel();
+    bounce = disk.animate(["none", "scale(1.18) translateY(-7px)", "scale(.94)",
+      "scale(1.14) translateY(-5px)", "none"].map(transform => ({transform})),
+      {duration: 640, easing: "ease-in-out"});
+    const origin = diskButton.getBoundingClientRect();
+    const mobile = origin.left < 120;
+    const pieces = ["heart", "chip", "heart", "file", "heart", "heart", "chip", "heart", "file", "heart"];
+    pieces.forEach((kind, i) => {
+      const gift = document.createElement("span");
+      gift.className = "gift";
+      gift.setAttribute("aria-hidden", "true");
+      gift.innerHTML = `<svg viewBox="0 0 24 24" stroke="#542e28" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${gifts[kind]}</svg>`;
+      diskButton.append(gift);
+      const lane = (i % 5) - 2 + (i < 5 ? -.24 : .24);
+      const dx = mobile ? 80 + lane * 49 : lane * 74;
+      const height = (mobile ? 100 : 142) - Math.abs(lane) * 26 + (i < 5 ? 25 : 0);
+      const frames = Array.from({length: 13}, (_, j) => {
+        const t = j / 12;
+        const y = -4 * height * t * (1-t) + 44*t;
+        return {
+          transform: `translate(${dx*t}px,${y}px) rotate(${lane*25*t}deg) scale(${Math.min(1,t*6)*(i%3 ? .84 : 1.16)})`,
+          opacity: Math.min(1, (1-t)*4)
+        };
+      });
+      gift.animate(frames, {duration: 1050, delay: i*37, fill: "backwards"}).onfinish = () => gift.remove();
+    });
+  }
+  const hasCleanSpot = () => Number(meter.getAttribute("aria-valuenow")) > 0;
   diskButton.onpointerenter = e => {
-    if (e.pointerType === "mouse") react("wink", 480);
+    if (e.pointerType === "mouse" && hasCleanSpot() && !diskButton.classList.contains("thankful")) react("wink", 480);
   };
   diskButton.onclick = () => {
+    if (!hasCleanSpot()) {
+      react("angry", 1200);
+      note(165, 78, 0, .24, "triangle");
+      note(127, 57, .125, .32, "triangle");
+      return;
+    }
+    if (Number(meter.getAttribute("aria-valuenow")) === laptop.length) {
+      thankYou();
+      return;
+    }
     react("love", 1200);
     bell(784);
     bell(1047, .1);

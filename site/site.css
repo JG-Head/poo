@@ -47,11 +47,14 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .cache { color: #3379c5 }
 .sim { color: #9170c2 }
 .trees { color: #238864 }
-.actions { justify-content: center; gap: 14px; margin-top: 26px }
-.primary, .secondary, .controls button {
+.actions {
+  position: relative; width: fit-content; max-width: 100%; margin: 26px auto 0;
+  justify-content: center; gap: 12px;
+}
+.primary, .secondary, .close-cli, .controls button {
   --surface: #fffcf6;
   --rim: #dfd2c2;
-  --edge: #baa592;
+  --edge: #cdbba8;
   --padding: 19px;
   --gap: 9px;
   --depth: 10px;
@@ -60,7 +63,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   letter-spacing: -.025em; font-weight: 600; font-size: 16px;
 }
 .primary {
-  --surface: #493127; --rim: #35231a; --edge: #24150f;
+  --surface: #493127; --rim: #593b2c; --edge: #352117;
   color: #fffdf8;
 }
 .controls button {
@@ -71,10 +74,11 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .key {
   --travel: 14px;
   position: relative; overflow: hidden; isolation: isolate; touch-action: manipulation;
-  padding: 2px 2px 7px; background: #432c22;
-  box-shadow: inset 0 2px 3px #170c08ad, 0 1px 0 #fff9, 0 2px 4px #492d1a2b;
+  padding: 0 0 5px; background: var(--rim);
+  box-shadow: 0 1px 1px #492d1a12, 0 4px 5px #492d1a1c;
+  transition: box-shadow .15s;
 }
-.controls .key { --travel: 10px; padding: 2px 2px 5px }
+.controls .key { --travel: 10px; padding: 0 0 3px }
 .key-body, .key-face {
   display: flex; border-radius: inherit; height: 100%; width: 100%; pointer-events: none;
 }
@@ -90,35 +94,56 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 }
 .key-face {
   justify-content: center; align-items: center; white-space: nowrap;
-  gap: var(--gap); padding: 0 var(--padding); transform: translateZ(var(--depth));
-  background: linear-gradient(#ffffff12, transparent 60%), var(--surface);
-  border: 1px solid var(--rim); box-shadow: inset 0 2px 1px #ffffff45;
+  gap: var(--gap); padding: 0 calc(var(--padding) + 2px); transform: translateZ(var(--depth));
+  background: linear-gradient(#ffffff13, transparent 56%, #35170508), var(--surface);
+  border: 1px solid var(--rim);
+  box-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 1px #39221126;
+  transition: box-shadow .16s;
 }
 .key::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: inset 0 0 0 1px #24130b50; transition: box-shadow .14s;
+  transition: box-shadow .14s;
 }
-.key:hover .key-face { background: linear-gradient(#ffffff24, #ffffff09), var(--surface) }
+@media (hover: hover) {
+  .key:hover .key-face { box-shadow: inset 0 2px 2px #ffffff70, inset 0 0 14px #ffffff21 }
+}
+.key:is(:active, .pressed) { box-shadow: 0 1px 0 #fff8 }
 .key:is(:active, .pressed) .key-body {
   transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) translateZ(calc(-1 * (var(--depth) + var(--travel))));
   transition: transform .055s ease-out;
 }
 .key:is(:active, .pressed)::after {
-  box-shadow: inset 0 7px 8px #170b07aa, inset 0 0 0 2px #28150dad;
+  box-shadow: inset 0 6px 6px #3e240d33, inset 0 0 0 1px var(--rim);
   transition-duration: .055s;
 }
 .availability { color: #82736b; margin: 15px 0 0; font-size: 13px; letter-spacing: -.01em }
 .availability span { margin: 0 4px }
-#terminal { margin: 16px auto 0 }
+/* Keep the original keys in flow to size both states, even while fonts load. */
+.actions:has(#terminal:not([hidden])) > :is(a, button) { visibility: hidden }
+#terminal:not([hidden]) {
+  position: absolute; inset: 0; display: flex; align-items: stretch; gap: 8px;
+  animation: reveal-command .16s ease-out;
+}
+@keyframes reveal-command {
+  from { opacity: .35; transform: translateY(3px) scale(.985) }
+}
+.close-cli { --padding: 0; height: 100%; aspect-ratio: 1; flex: none }
 .cli {
-  display: inline-flex; align-items: center; gap: 10px; padding: 6px 10px;
-  border-radius: 10px; background: #a0785212; color: inherit;
+  position: relative; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex: 1; min-width: 0; padding: 0 12px;
+  border: 1px solid #a0785266; border-radius: 15px; background: #a0785212;
+  box-shadow: inset 0 2px 4px #532f1514; transition: background .12s;
 }
 .cli:hover { background: #a0785222 }
-.cli code { font-size: clamp(10px,2.85vw,14px); text-align: left; overflow-wrap: anywhere; user-select: all }
+.cli:active { background: #a0785236 }
+.cli code { font: 12px/1.3 ui-monospace, monospace; text-align: left; user-select: all }
+.cli code span { white-space: nowrap }
 .cli svg { flex: none }
-.cli:has(.hint:not(:empty)) svg, .hint:empty { display: none }
-.hint { font-size: 12px; font-weight: 600 }
+.cli:has(.hint:not(:empty)) > :is(code, svg) { visibility: hidden }
+.hint {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 14px; font-weight: 600; pointer-events: none;
+}
 
 .bench { position: relative; margin: 0 auto; width: min(100%, 910px); isolation: isolate }
 .bench::before {
@@ -146,7 +171,19 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   position: absolute; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px;
 }
-.disk-button { display: flex; border-radius: 12px; touch-action: manipulation }
+.disk-button { position: relative; display: flex; border-radius: 12px; touch-action: manipulation }
+.gift {
+  pointer-events: none; position: absolute; width: 26px; height: 26px;
+  top: calc(50% - 13px); left: calc(50% - 13px);
+  filter: drop-shadow(0 2px 0 #48240c33);
+}
+.thankful::after {
+  content: "Thank you!"; position: absolute; bottom: 85%; left: 80%; pointer-events: none;
+  white-space: nowrap; color: #522d22; background: #fff9e9; border: 2px solid currentColor;
+  border-radius: 15px 15px 15px 3px; box-shadow: 0 2px #8d5338;
+  padding: 4px 10px; font: 600 16px/1.2 Fredoka, sans-serif;
+  transform: rotate(-5deg); animation: appear .18s ease-out;
+}
 .disk { width: 61px; overflow: visible }
 .disk-eyes { transform-origin: 50% 42%; animation: blink 5s infinite }
 .disk-gaze { transition: transform .085s linear }
@@ -156,9 +193,9 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .disk[data-face="sad"] .sad, .disk[data-face="neutral"] .neutral,
 .disk[data-face="happy"] .happy, .disk[data-face="wink"] .wink,
 .disk[data-face="breeze"] .breeze, .disk[data-face="gasp"] .gasp,
-.disk[data-face="alarm"] .alarm, .disk[data-face="love"] .love,
+.disk[data-face="angry"] .angry, .disk[data-face="alarm"] .alarm, .disk[data-face="love"] .love,
 .disk[data-face="cheer"] .cheer { display: block }
-.disk:is([data-face="wink"], [data-face="breeze"], [data-face="cheer"], [data-face="love"]) .disk-eyes { display: none }
+.disk:is([data-face="angry"], [data-face="wink"], [data-face="breeze"], [data-face="cheer"], [data-face="love"]) .disk-eyes { display: none }
 .meter {
   display: flex; gap: 2px; width: clamp(115px, 17vw, 194px); height: 23px; padding: 3px;
   border: 2px solid #402b23; background: #674635; border-radius: 9px;
@@ -225,7 +262,7 @@ a { cursor: pointer }
 .tracking .cleaner { left: 0; top: 0; will-change: transform }
 .spark { position: absolute; top: 0; left: 0; opacity: 0; color: #fffad9; text-shadow: 0 0 8px #ffbf00; font-size: 24px; pointer-events: none }
 .p-clean:disabled { cursor: default }
-.cli { max-width: 100% }
+
 .pop { position: absolute; pointer-events: none; color: #fff; font: 600 clamp(16px, 2vw, 26px) Fredoka, sans-serif; text-shadow: 0 2px 4px #2a1914; white-space: nowrap }
 .target:disabled svg, .target:disabled .eyes { animation-play-state: paused }
 .readout { text-align: center; margin-top: 24px; color: #695247; font-size: 14px; font-weight: 540; font-variant-numeric: tabular-nums }
@@ -320,6 +357,7 @@ footer .scatter {
   .actions { gap: 9px; margin-top: 20px }
   .primary, .secondary { --padding: 10px; font-size: 14px; height: 45px; --gap: 6px }
   .actions svg { width: 17px }
+  .cli { padding: 0 10px; gap: 6px }
   .availability { font-size: 12px }
   .guide { font-size: 19px }
   .guide svg { width: 48px }
@@ -332,6 +370,7 @@ footer .scatter {
 }
 @media (max-width: 380px) {
   .primary, .secondary { font-size: 12px; --padding: 6px }
+  .cli code { font-size: 10px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
@@ -345,6 +384,6 @@ footer .scatter {
   .sim { color: #c6a0ff }
   .trees { color: #76d4aa }
   .primary { color: #37251f; --surface: #fff4e3; --edge: #ae9484; --rim: #e5cbb6 }
-  .secondary, .controls button { color: #fff7e9; --surface: #3a312d; --rim: #57473f; --edge: #170e0a }
+  .secondary, .close-cli, .controls button { color: #fff7e9; --surface: #3a312d; --rim: #57473f; --edge: #170e0a }
   .bench::before { opacity: .2 }
 }
