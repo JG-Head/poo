@@ -21,11 +21,6 @@
     body.append(face);
     key.classList.add("key");
     key.append(body);
-    key.onpointermove = e => {
-      if (reduced.matches || e.pointerType !== "mouse") return;
-      const lean = (e.offsetX / key.clientWidth - .5) * 12;
-      body.style.setProperty("--lean", lean + "deg");
-    };
   }
 
   // Percent coordinates on the illustrated chassis. Sizes are demo GB in tenths.
@@ -228,6 +223,7 @@
   // sweep, even if the brush cleans several characters in the same frame.
   const choir = new Audio("audio/choir.mp3");
   choir.preload = "auto";
+  choir.volume = .61;
   let nextStroke = 0, forward = false;
   function brush() {
     const ctx = soundContext();
@@ -261,7 +257,7 @@
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(.1, now + .075);
     source.connect(filter).connect(gain).connect(output);
-    source.start();
+    source.start(now);
     motor = () => {
       filter.frequency.setTargetAtTime(300, ctx.currentTime, .065);
       gain.gain.setTargetAtTime(0, ctx.currentTime, .04);
@@ -285,6 +281,87 @@
     tone.start(at);
     tone.stop(at + duration);
   }
+  // Two short, distinct contact sounds, cached for every subsequent tap.
+  const clicks = new Map();
+  function clickSound(release = false, delay = 0) {
+    const ctx = soundContext();
+    if (!ctx) return;
+    const pitch = release ? 570 : 355;
+    if (!clicks.has(pitch)) {
+      const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .09), ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) {
+        const t = i / ctx.sampleRate, phase = 2 * Math.PI * t;
+        const body = Math.sin((pitch + 200 * Math.exp(-180*t)) * phase) * Math.exp(-88*t);
+        const overtone = .55 * Math.sin(2.02 * pitch * phase) * Math.exp(-144*t);
+        const contact = (Math.random() * 2 - 1) * Math.exp(-440*t);
+        samples[i] = (body + overtone + contact) * (1 - Math.exp(-1300*t)) * (release ? .05 : .085);
+      }
+      clicks.set(pitch, buffer);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = clicks.get(pitch);
+    source.connect(output);
+    source.start(ctx.currentTime + delay);
+  }
+
+  // Keep the cap down long enough to see even on a quick tap.
+  for (const control of document.querySelectorAll("a, button")) {
+    let timer;
+    function press() {
+      clickSound();
+      if (!control.classList.contains("key")) return;
+      clearTimeout(timer);
+      control.classList.add("pressed");
+      timer = setTimeout(() => control.classList.remove("pressed"), 115);
+    }
+    control.addEventListener("pointerdown", e => {
+      if (e.isPrimary && e.button === 0) press();
+    });
+    control.addEventListener("click", e => {
+      if (e.detail === 0) press();
+      clickSound(true, e.detail === 0 ? .075 : 0);
+    });
+  }
+
+  function bell(hz, delay = 0) {
+    const ctx = soundContext();
+    if (!ctx) return;
+    const at = ctx.currentTime + delay;
+    for (const [ratio, amplitude] of [[1,.055], [2.015,.015], [3.99,.008]]) {
+      const tone = ctx.createOscillator(), level = ctx.createGain();
+      tone.frequency.value = hz * ratio;
+      level.gain.setValueAtTime(0, at);
+      level.gain.linearRampToValueAtTime(amplitude, at + .02);
+      level.gain.exponentialRampToValueAtTime(.0001, at + 1);
+      tone.connect(level).connect(output);
+      tone.start(at);
+      tone.stop(at + 1);
+    }
+  }
+  // One soft whoosh when the app preview slides into view after playing.
+  const reveal = new IntersectionObserver(([entry]) => {
+    if (entry.intersectionRatio < .4 || !context || reduced.matches) return;
+    const ctx = soundContext();
+    if (!ctx) return;
+    reveal.disconnect();
+    const air = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), level = ctx.createGain();
+    air.buffer = noiseBuffer(ctx);
+    filter.type = "bandpass";
+    filter.frequency.value = 900;
+    filter.Q.value = .7;
+    level.gain.setValueCurveAtTime(new Float32Array([0,.008,.05,.075,.05,.008,0]), ctx.currentTime, .62);
+    air.connect(filter).connect(level).connect(output);
+    air.start(ctx.currentTime, 0, .63);
+  }, {threshold: .4});
+  reveal.observe(document.querySelector(".product"));
+
+  const scale = [392, 440, 494, 523, 587, 659, 784];
+  document.querySelector("#clean").addEventListener("cleanstep", e => {
+    if (e.detail === scale.length) [523, 659, 784, 1047].forEach((hz, i) => bell(hz, i * .075));
+    else if (!reduced.matches) bell(scale[e.detail]);
+  });
+
   audio.onclick = () => {
     const enabled = audio.getAttribute("aria-pressed") === "false";
     audio.setAttribute("aria-pressed", String(enabled));
@@ -333,7 +410,37 @@
   meter.setAttribute("aria-valuemax", laptop.length);
   for (const spot of laptop) meter.append(document.createElement("i"));
 
-  function updateDisk(remaining, score) {
+  // Reactions briefly override the score's resting expression.
+  const gaze = disk.querySelector(".disk-gaze");
+  let reactionTimer, bounce;
+  function react(face, duration = 350) {
+    clearTimeout(reactionTimer);
+    disk.dataset.face = face;
+    bounce?.cancel();
+    if (duration) {
+      reactionTimer = setTimeout(() => { disk.dataset.face = health.dataset.mood; }, duration);
+    }
+    if (!duration || reduced.matches) return;
+    const big = face === "cheer" || face === "love";
+    const tilt = face === "alarm" ? 9 : -7;
+    bounce = disk.animate([
+      { transform: "none" },
+      { transform: `translateY(${big ? -9 : -4}px) rotate(${tilt}deg)` },
+      { transform: "scale(1.08,.92)" },
+      { transform: "none" }
+    ], { duration: big ? 510 : 300, easing: "ease-out" });
+  }
+  const diskButton = health.querySelector(".disk-button");
+  diskButton.onpointerenter = e => {
+    if (e.pointerType === "mouse") react("wink", 480);
+  };
+  diskButton.onclick = () => {
+    react("love", 1200);
+    bell(784);
+    bell(1047, .1);
+  };
+
+  function updateDisk(remaining, score, spot) {
     const count = laptop.length - remaining;
     const mood = count < 3 ? "sad" : count < 7 ? "neutral" : "happy";
     const previous = Number(meter.getAttribute("aria-valuenow"));
@@ -343,14 +450,12 @@
     Array.from(meter.children).forEach((cell, i) => cell.classList.toggle("lit", i < count));
     tally.textContent = count + " / " + laptop.length;
     readout.textContent = (remaining ? "" : "Sparkling clean! ") + score / 10 + " GB cleaned so far";
-    if (count > previous && !reduced.matches) {
-      disk.animate([
-        { transform: "none" },
-        { transform: `translateY(${remaining ? -4 : -10}px) rotate(-8deg)` },
-        { transform: "scale(1.08,.92)" },
-        { transform: "none" }
-      ], {duration: remaining ? 310 : 510, easing: "ease-out"});
-    }
+    if (count < previous && score) react("alarm", 850);
+    else if (!spot) react(mood, 0);
+    else if (!remaining) react("cheer", 1800);
+    else if (spot.fan !== undefined) react("breeze");
+    else if (!spot.shape) react("gasp", 290);
+    else react("wink", 420);
   }
 
   function setupZone(zone, spots) {
@@ -368,10 +473,10 @@
     }
     let pointer = null, previous, bounds, refillTimer, score = 0;
 
-    function update() {
+    function update(spot) {
       const remaining = targets.filter(t => !t.parked && !t.button.disabled);
       zone.classList.toggle("won", !remaining.length);
-      if (!isFooter) updateDisk(remaining.length, score);
+      if (!isFooter) updateDisk(remaining.length, score, spot);
       return remaining.length;
     }
 
@@ -445,7 +550,7 @@
       button.disabled = true;
       score += spot.size || 0;
       if (spot.fan !== undefined) fans[spot.fan].classList.add("running");
-      const left = update();
+      const left = update(spot);
       if (isFooter) {
         brush();
         if (choir.paused && audio.getAttribute("aria-pressed") === "true") {
@@ -551,10 +656,21 @@
       zone.setPointerCapture(e.pointerId);
       pointer = e.pointerId;
       if (e.pointerType !== "mouse") zone.classList.add("tracking", "sweeping");
+      clickSound();
       if (!isFooter) vacuum();
       sweep(e);
     };
+    if (!isFooter) {
+      zone.onpointerleave = () => gaze.style.removeProperty("transform");
+    }
     zone.onpointermove = e => {
+      if (!isFooter && !reduced.matches) {
+        // Share the sweep bounds. No layout reads on each pointer move.
+        if (!bounds) measure();
+        const x = Math.max(-1, Math.min(1, (e.clientX - bounds.left) / bounds.width * 2 - 1));
+        const y = Math.max(0, Math.min(1, (e.clientY - bounds.top) / bounds.height));
+        gaze.style.transform = `translate(${4*x}px, ${2*y}px)`;
+      }
       if (pointer === e.pointerId) sweep(e);
     };
     zone.onlostpointercapture = e => {

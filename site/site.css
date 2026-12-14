@@ -52,7 +52,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   --surface: #fffcf6;
   --rim: #dfd2c2;
   --edge: #baa592;
-  --padding: 21px;
+  --padding: 19px;
   --gap: 9px;
   --depth: 10px;
   background: var(--surface);
@@ -67,19 +67,22 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   --surface: #f7f1e9; --padding: 0; --depth: 6px;
   display: flex; border-radius: 50%; width: 34px; height: 34px; color: #584235;
 }
-/* The hit area stays still while the extruded cap tilts and compresses. */
+/* A fixed socket clips the cap as it travels down its local Z axis. */
 .key {
-  padding: 0; background: transparent; touch-action: manipulation;
+  --travel: 14px;
+  position: relative; overflow: hidden; isolation: isolate; touch-action: manipulation;
+  padding: 2px 2px 7px; background: #432c22;
+  box-shadow: inset 0 2px 3px #170c08ad, 0 1px 0 #fff9, 0 2px 4px #492d1a2b;
 }
+.controls .key { --travel: 10px; padding: 2px 2px 5px }
 .key-body, .key-face {
   display: flex; border-radius: inherit; height: 100%; width: 100%; pointer-events: none;
 }
 .key-body {
-  position: relative; transform-style: preserve-3d;
-  /* Oblique projection keeps the label pixel-aligned at rest. */
-  transform: translateY(2px) matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1);
-  background: var(--edge); box-shadow: 0 5px 6px #35211529;
-  transition: transform .16s ease-out, box-shadow .16s;
+  position: relative; transform-style: preserve-3d; background: var(--edge);
+  /* An oblique projection keeps the label pixel-aligned. */
+  transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) translateZ(calc(-1 * var(--depth)));
+  transition: transform .2s cubic-bezier(.2,1.55,.4,1);
 }
 .key-body i {
   position: absolute; inset: 0; border-radius: inherit;
@@ -88,15 +91,21 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .key-face {
   justify-content: center; align-items: center; white-space: nowrap;
   gap: var(--gap); padding: 0 var(--padding); transform: translateZ(var(--depth));
-  background: linear-gradient(#ffffff0d, transparent 60%), var(--surface);
-  border: 1px solid var(--rim); box-shadow: inset 0 2px 1px #ffffff38;
+  background: linear-gradient(#ffffff12, transparent 60%), var(--surface);
+  border: 1px solid var(--rim); box-shadow: inset 0 2px 1px #ffffff45;
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .key:hover .key-body { transform: perspective(720px) rotateX(26deg) rotateY(var(--lean, 0deg)) translateZ(4px); box-shadow: 0 8px 8px #35211535 }
+.key::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px #24130b50; transition: box-shadow .14s;
 }
-.key:active .key-body {
-  transform: translateY(2px) rotateX(10deg) scaleZ(.18);
-  box-shadow: 0 1px 2px #35211520; transition-duration: .065s;
+.key:hover .key-face { background: linear-gradient(#ffffff24, #ffffff09), var(--surface) }
+.key:is(:active, .pressed) .key-body {
+  transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) translateZ(calc(-1 * (var(--depth) + var(--travel))));
+  transition: transform .055s ease-out;
+}
+.key:is(:active, .pressed)::after {
+  box-shadow: inset 0 7px 8px #170b07aa, inset 0 0 0 2px #28150dad;
+  transition-duration: .055s;
 }
 .availability { color: #82736b; margin: 15px 0 0; font-size: 13px; letter-spacing: -.01em }
 .availability span { margin: 0 4px }
@@ -137,12 +146,19 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   position: absolute; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px;
 }
-.disk { width: 56px; overflow: visible }
+.disk-button { display: flex; border-radius: 12px; touch-action: manipulation }
+.disk { width: 61px; overflow: visible }
 .disk-eyes { transform-origin: 50% 42%; animation: blink 5s infinite }
+.disk-gaze { transition: transform .085s linear }
 .health[data-mood="neutral"] { --lamp: #ffdf49 }
 .health[data-mood="happy"] { --lamp: #7ef48a }
-.health:not([data-mood="sad"]) .sad, .health:not([data-mood="neutral"]) .neutral,
-.health:not([data-mood="happy"]) .happy, .health[data-mood="happy"] .disk-eyes { display: none }
+.disk .expression { display: none }
+.disk[data-face="sad"] .sad, .disk[data-face="neutral"] .neutral,
+.disk[data-face="happy"] .happy, .disk[data-face="wink"] .wink,
+.disk[data-face="breeze"] .breeze, .disk[data-face="gasp"] .gasp,
+.disk[data-face="alarm"] .alarm, .disk[data-face="love"] .love,
+.disk[data-face="cheer"] .cheer { display: block }
+.disk:is([data-face="wink"], [data-face="breeze"], [data-face="cheer"], [data-face="love"]) .disk-eyes { display: none }
 .meter {
   display: flex; gap: 2px; width: clamp(115px, 17vw, 194px); height: 23px; padding: 3px;
   border: 2px solid #402b23; background: #674635; border-radius: 9px;
@@ -302,7 +318,7 @@ footer .scatter {
   h1 { font-size: 9vw }
   .summary { font-size: 17px; max-width: 500px }
   .actions { gap: 9px; margin-top: 20px }
-  .primary, .secondary { --padding: 12px; font-size: 14px; height: 45px; --gap: 6px }
+  .primary, .secondary { --padding: 10px; font-size: 14px; height: 45px; --gap: 6px }
   .actions svg { width: 17px }
   .availability { font-size: 12px }
   .guide { font-size: 19px }
@@ -315,7 +331,7 @@ footer .scatter {
   footer { font-size: 12px }
 }
 @media (max-width: 380px) {
-  .primary, .secondary { font-size: 12px; --padding: 8px }
+  .primary, .secondary { font-size: 12px; --padding: 6px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
