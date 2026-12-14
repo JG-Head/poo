@@ -220,19 +220,7 @@ impl<'a> Walker<'a> {
                 })
             };
             if let Some(rule) = matched {
-                // Sizing needs private sizes, which the structural read skipped.
-                let (mut s, children) = self.ctx.size_entries(&read_entries(&e.path), dev, &HashSet::new());
-                s.bytes += e.alloc;
-                s.frees += e.alloc;
-                self.items.lock().unwrap().push(Raw {
-                    path: e.path.clone(),
-                    name: self.label(&e.path, &proj),
-                    rule: rule.id.clone(),
-                    sized: Some((s, children)),
-                    project: proj.as_ref().map(|p| p.path.clone()),
-                    origin: "walk".into(),
-                    ..Default::default()
-                });
+                self.add_artifact(e, rule, &proj, dev);
                 continue;
             }
             if depth < self.max_depth {
@@ -314,20 +302,52 @@ impl<'a> Walker<'a> {
             }
             let is_ignored = proj.as_ref().map_or(false, |p| p.ignored.contains(&e.path));
             if let Some(rule) = self.rules.iter().find(|r| (!r.ignored || is_ignored) && r.matches_artifact(&e.name, &e.path, &entry_names, &child_names)) {
-                let (mut s, children) = self.ctx.size_entries(&read_entries(&e.path), dev, &HashSet::new());
-                s.bytes += e.alloc;
-                s.frees += e.alloc;
+                self.add_artifact(e, rule, &proj, dev);
+            }
+        }
+    }
+
+    fn add_artifact(&self, entry: &Entry, rule: &Rule, proj: &Option<Arc<ProjCtx>>, dev: u64) {
+        let depth = depth_of(rule);
+        let entries = read_entries(&entry.path);
+        let below = if depth > 0 {
+            let rules = nested_rules(rule, &self.rules);
+            artifacts_below(&entries, &rules, depth, dev)
+        } else {
+            vec![]
+        };
+        let below: Vec<_> = below
+            .into_iter()
+            .filter(|(p, _, _)| !self.excluded(p))
+            .collect();
+        let mut excluded = HashSet::new();
+        for (path, child_rule, _) in below {
+            if let Some(sized) = self.ctx.size_path(&path, &HashSet::new()) {
+                excluded.insert(path.clone());
                 self.items.lock().unwrap().push(Raw {
-                    path: e.path.clone(),
-                    name: self.label(&e.path, &proj),
-                    rule: rule.id.clone(),
-                    sized: Some((s, children)),
+                    name: self.label(&path, proj),
+                    path,
+                    rule: child_rule.id.clone(),
+                    sized: Some(sized),
                     project: proj.as_ref().map(|p| p.path.clone()),
                     origin: "walk".into(),
                     ..Default::default()
                 });
             }
         }
+        let (mut sized, children) = self.ctx.size_entries(&entries, dev, &excluded);
+        sized.bytes += entry.alloc;
+        sized.frees += entry.alloc;
+        self.items.lock().unwrap().push(Raw {
+            path: entry.path.clone(),
+            name: self.label(&entry.path, proj),
+            rule: rule.id.clone(),
+            sized: Some((sized, children)),
+            project: proj.as_ref().map(|p| p.path.clone()),
+            disjoint: depth > 0,
+            origin: "walk".into(),
+            ..Default::default()
+        });
     }
 
     fn walk_root(&self, root: &Path) {
@@ -407,7 +427,6 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
             found.push((p, rule, false));
         }
     }
-    let depth_of = |r: &Rule| r.param_u64("artifacts_below").unwrap_or(0).min(MAX_ARTIFACTS_BELOW);
     let opted: Vec<usize> = (0..found.len()).filter(|&i| found[i].2 && depth_of(found[i].1) > 0).collect();
     if opted.is_empty() || artifacts.is_empty() {
         return dedupe_candidates(found);
@@ -434,7 +453,7 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
             if let Some(own) = artifacts.iter().find(|a| a.matches_artifact(&name, p, siblings, &here)) {
                 return (i, Some(*own), vec![]);
             }
-            (i, None, artifacts_below(&entries, &artifacts, depth_of(r), dev))
+            (i, None, artifacts_below(&entries, &nested_rules(r, &artifacts), depth_of(r), dev))
         })
         .collect();
     for (i, own, below) in looked {
@@ -448,6 +467,13 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
 
 /// How deep `params.artifacts_below` may look: each level is a directory read per folder.
 const MAX_ARTIFACTS_BELOW: u64 = 4;
+
+fn nested_rules<'a>(parent: &Rule, artifacts: &[&'a Rule]) -> Vec<&'a Rule> {
+    let allowed = parent.param_list("artifacts_below_rules");
+    artifacts.iter().copied().filter(|r| !r.ignored && (allowed.is_empty() || allowed.contains(&r.id))).collect()
+}
+
+fn depth_of(r: &Rule) -> u64 { r.param_u64("artifacts_below").unwrap_or(0).min(MAX_ARTIFACTS_BELOW) }
 
 /// Folders below an `each` child (whose entries are `entries`) that an artifact rule matches,
 /// looking `depth` levels down. A match ends the descent; checkouts and other volumes are left
@@ -2651,6 +2677,42 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
         }
     }
 
+    // Discover new nested output before reusing the index.
+    let mut gb = globset::GlobSetBuilder::new();
+    for x in &cfg.scan.exclude {
+        if let Ok(g) = globset::Glob::new(&expand(x).to_string_lossy()) {
+            gb.add(g);
+        }
+    }
+    let exclude_globs = gb.build().unwrap_or_else(|_| globset::GlobSet::empty());
+    let artifacts: Vec<&Rule> = cat
+        .enabled_rules()
+        .filter(|r| r.kind == RuleKind::Artifact && !r.ignored)
+        .collect();
+    for raw in &raws {
+        if raw.origin != "walk" || !dirty.contains(&raw.path) {
+            continue;
+        }
+        let Some(rule) = cat.rule(&raw.rule).filter(|r| depth_of(r) > 0) else {
+            continue;
+        };
+        let Some(dev) = crate::fsutil::dev_of(&raw.path) else {
+            continue;
+        };
+        let nested_rules = nested_rules(rule, &artifacts);
+        if artifacts_below(
+            &read_entries_lite(&raw.path),
+            &nested_rules,
+            depth_of(rule),
+            dev,
+        )
+        .iter()
+        .any(|(p, _, _)| !known.contains(p) && !exclude_globs.is_match(p))
+        {
+            return full_walk_because(&started, "new nested artifact".into());
+        }
+    }
+
     if std::env::var_os("POO_TRACE").is_some() {
         for d in &dirty {
             let b = raws.iter().find(|r| &r.path == d).and_then(|r| r.sized.as_ref()).map_or(0, |s| s.0.bytes);
@@ -2691,12 +2753,6 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
     trace(&started, "resize");
     // Structural changes in dev roots: new build folders, new checkouts.
     let current = Mutex::new(String::new());
-    let mut gb = globset::GlobSetBuilder::new();
-    for x in &cfg.scan.exclude {
-        if let Ok(g) = globset::Glob::new(&expand(x).to_string_lossy()) {
-            gb.add(g);
-        }
-    }
     let mut exclude: HashSet<PathBuf> = known.clone();
     exclude.insert(home().join("Library"));
     exclude.insert(home().join("OrbStack"));
@@ -2707,7 +2763,7 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
         ignored_rule: rule_with_provider(cat, "git-ignored").into_iter().next(),
         ctx: &ctx,
         exclude,
-        exclude_globs: gb.build().unwrap_or_else(|_| globset::GlobSet::empty()),
+        exclude_globs,
         max_depth: cfg.scan.max_depth,
         items: Mutex::new(vec![]),
         projects: Mutex::new(vec![]),

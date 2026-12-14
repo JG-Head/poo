@@ -161,7 +161,7 @@ pub fn is_leaf(tool: &str) -> bool {
 
 const CARGO_PIN: &[&str] = &["rust.target", "rust.target-custom"];
 const DERIVED_DATA_PIN: &[&str] = &["xcode.custom-derived-data", "xcode.derived-data"];
-const SWIFTPM_PIN: &[&str] = &["swift.build"];
+const SWIFTPM_PIN: &[&str] = &["swift.build", "swift.build-output"];
 
 /// Per tool, the flags that say where it writes, and what that covers. `-o` names every
 /// output of a compiler but means something else to make or uv; `-derivedDataPath` says
@@ -537,6 +537,10 @@ pub struct Scope<'a> {
     pub tools: Vec<&'a str>,
     /// Packages of these stacks never read each other's output (SwiftPM).
     pub isolated: bool,
+    /// The item sits inside another build folder of the same tool (a rule's
+    /// `params.parent_name`, SwiftPM's `.build/out`): a build writing to that folder writes
+    /// here too, and its package is one level further up.
+    pub nested: bool,
 }
 
 /// Whether build process `p` may be writing or reading `item`. When unsure, it is.
@@ -564,20 +568,20 @@ pub fn build_touches(p: &Proc, item: &Path, checkout: Option<&Path>, scope: Opti
         return true;
     }
     if p.pins(s.rule) {
-        return false;
+        return s.nested && item.parent().is_some_and(|parent| p.names(parent));
     }
     if s.isolated {
-        return near(p, item, k);
+        return near(p, item, k, s.nested);
     }
     true
 }
 
-fn near(p: &Proc, item: &Path, checkout: &Path) -> bool {
+fn near(p: &Proc, item: &Path, checkout: &Path, nested: bool) -> bool {
     if !item.starts_with(checkout) {
         // Outside the checkout but attributed to it: no folders to compare.
         return true;
     }
-    let parent = item.parent().unwrap_or(item);
+    let parent = item.ancestors().nth(if nested { 2 } else { 1 }).unwrap_or(item);
     p.dirs.iter().filter(|d| d.starts_with(checkout)).any(|d| d.starts_with(parent) || item.starts_with(d))
 }
 
@@ -753,19 +757,19 @@ mod tests {
         build_touches(p, Path::new(item), Some(Path::new(K)), scope)
     }
     fn rust() -> Scope<'static> {
-        Scope { rule: "rust.target", tools: vec!["cargo", "rustc"], isolated: false }
+        Scope { rule: "rust.target", tools: vec!["cargo", "rustc"], isolated: false, nested: false }
     }
     fn swift() -> Scope<'static> {
-        Scope { rule: "swift.build", tools: vec!["swift-build", "swift-frontend"], isolated: true }
+        Scope { rule: "swift.build", tools: vec!["swift-build", "swift-frontend"], isolated: true, nested: false }
     }
     fn dd() -> Scope<'static> {
-        Scope { rule: "xcode.custom-derived-data", tools: vec!["xcodebuild", "swift-frontend"], isolated: false }
+        Scope { rule: "xcode.custom-derived-data", tools: vec!["xcodebuild", "swift-frontend"], isolated: false, nested: false }
     }
     fn legacy() -> Scope<'static> {
-        Scope { rule: "xcode.legacy-build", tools: vec!["xcodebuild", "swift-frontend"], isolated: false }
+        Scope { rule: "xcode.legacy-build", tools: vec!["xcodebuild", "swift-frontend"], isolated: false, nested: false }
     }
     fn dist() -> Scope<'static> {
-        Scope { rule: "node.dist", tools: vec!["npm", "vite", "tsc"], isolated: false }
+        Scope { rule: "node.dist", tools: vec!["npm", "vite", "tsc"], isolated: false, nested: false }
     }
 
     #[test]
@@ -926,6 +930,17 @@ mod tests {
         assert!(touches(&bare, "/r/ios/Pods", None));
         // Unknown arguments: no scoping even for its own output.
         assert!(touches(&bare, "/r/.dd-x", Some(&dd())));
+    }
+
+    #[test]
+    fn swiftpm_output_guard_matches_parent_from_subdirectory() {
+        let output = Scope { rule: "swift.build-output", nested: true, ..swift() };
+        for args in [vec!["swift-build"], vec!["swift-build", "--package-path", "/r/apple/Kit"], vec!["swift-build", "--scratch-path", "/r/apple/Kit/.build"]] {
+            let p = proc_("swift-build", "/r/apple/Kit/Sources/Foo", &args);
+            assert!(touches(&p, "/r/apple/Kit/.build/out", Some(&output)), "{args:?}");
+        }
+        let p = proc_("swift-build", "/r/apple/Kit/Sources/Foo", &["swift-build", "--scratch-path", "/r/elsewhere"]);
+        assert!(!touches(&p, "/r/apple/Kit/.build/out", Some(&output)));
     }
 
     #[test]
