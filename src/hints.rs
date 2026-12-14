@@ -360,27 +360,65 @@ pub fn is_git_dir(p: &Path) -> bool {
     p.join("HEAD").is_file() && p.join("objects").is_dir() && p.join("refs").is_dir()
 }
 
-/// The first `.git` at or below `dir`, without following links. Err when there are too many
-/// folders to look through: poo cannot say there is none.
-fn git_below(dir: &Path) -> Result<Option<PathBuf>, String> {
+/// What `first_below` does with one entry.
+pub(crate) enum Look {
+    Hit,
+    /// Not a match, and not looked into if it is a folder.
+    Skip,
+    Go,
+}
+
+/// Find the first matching entry below `dir`, without following links. An unfinished
+/// walk returns an error because it cannot establish that no match exists.
+pub(crate) fn first_below(
+    dir: &Path,
+    look: &dyn Fn(&Path, bool) -> Look,
+    root_dev: Option<u64>,
+) -> Result<Option<PathBuf>, String> {
     let mut stack = vec![dir.to_path_buf()];
     let mut seen = 0usize;
     while let Some(d) = stack.pop() {
         seen += 1;
         if seen > WALK_LIMIT {
-            return Err(format!("more than {} folders to look through for a checkout", WALK_LIMIT));
+            return Err(format!("more than {} folders to look through", WALK_LIMIT));
         }
-        let rd = std::fs::read_dir(&d).map_err(|e| format!("could not read {}: {}", d.display(), e))?;
-        for e in rd.flatten() {
-            if e.file_name() == ".git" {
-                return Ok(Some(e.path()));
+        let rd =
+            std::fs::read_dir(&d).map_err(|e| format!("could not read {}: {}", d.display(), e))?;
+        for e in rd {
+            let e = e.map_err(|e| format!("could not read directory entry: {}", e))?;
+            let is_dir = e
+                .file_type()
+                .map_err(|e| format!("could not inspect directory entry: {}", e))?
+                .is_dir();
+            match look(&e.path(), is_dir) {
+                Look::Hit => return Ok(Some(e.path())),
+                Look::Skip => continue,
+                Look::Go => {}
             }
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
+            if is_dir {
+                #[cfg(unix)]
+                if let Some(root_dev) = root_dev {
+                    use std::os::unix::fs::MetadataExt;
+                    let metadata = std::fs::symlink_metadata(e.path())
+                        .map_err(|e| format!("could not inspect directory: {}", e))?;
+                    if !metadata.file_type().is_dir() {
+                        return Err("directory changed during credential check".into());
+                    }
+                    if metadata.dev() != root_dev {
+                        return Err("mount boundary in build output".into());
+                    }
+                }
+                #[cfg(not(unix))]
+                let _ = root_dev;
                 stack.push(e.path());
             }
         }
     }
     Ok(None)
+}
+
+fn git_below(dir: &Path) -> Result<Option<PathBuf>, String> {
+    first_below(dir, &|path, _| if path.file_name().is_some_and(|name| name == ".git") { Look::Hit } else { Look::Go }, None)
 }
 
 /// What anything a hint declares must pass before poo deletes it, whatever the hint says:

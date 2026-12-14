@@ -114,8 +114,14 @@ Homebrew.
 | idle | builds of older checkouts, untouched for hours | stale, deep, emergency |
 | warm | in active use | deep, emergency |
 | hot | a build or its app is running | never |
-| review | big downloads, unknown folders, uncommitted worktrees | never |
+| review | big downloads, unknown folders, uncommitted worktrees, build folders holding a likely credential | never |
 | protected | data, Docker volumes, projects you protected | never |
+
+A build folder holding a file named like a credential (`.env`, `*.p12`, `*.p8`, `*.jks`,
+`*.keystore`, `*.key`, an SSH key) goes to `review`, and so does one poo could not finish
+checking. Only names are read, never contents. Example `.env` files and downloaded dependencies
+inside the folder (node_modules, SwiftPM checkouts, Pods) are skipped: reinstalling brings
+those back.
 
 Schedules and the low-disk guard stop at `idle` by default. Nothing automatic ever touches
 `review` or `protected`. Change what counts as safe in Settings or with `poo config`.
