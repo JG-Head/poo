@@ -44,7 +44,7 @@ fn tools() -> Value {
         {"name": "clean", "description": "Clean items by id, or a plan. Dry run unless dry_run is false. Items above the user's autonomy tier need approved_by_user after the user approved them.",
          "inputSchema": {"type": "object", "properties": {
             "ids": {"type": "array", "items": {"type": "string"}, "description": "Item ids, or exact item paths"},
-            "plan": {"type": "string", "description": "Instead of ids: a plan; takes the same filters as the plan tool"},
+            "plan": {"type": "string", "description": "Instead of ids: a plan, planned again now with the same filters as the plan tool, so it may include items found since a preview. To clean what the user approved, pass the ids the plan returned."},
             "free": {"type": "string", "description": "With plan: target size, decimal (20G = 20,000,000,000 bytes)"},
             "bucket": filter_props["bucket"], "group": filter_props["group"], "tier": filter_props["tier"],
             "project": filter_props["project"], "min_size": filter_props["min_size"], "query": filter_props["query"],

@@ -23,6 +23,8 @@ item gets a tier that says how much regret cleaning it causes.
   When you clean without asking, add `--max-tier auto` so poo itself skips everything
   above the autonomy tier (`poo clean --plan stale --yes --max-tier auto`). `--yes`
   means "the user approved these items"; never pass it for items they have not seen.
+  After the user approves a preview, clean its ids (`poo clean <id>... --yes`), not
+  `--plan`, which plans again and may add items found since.
   When you need an OK, end your turn with the list and one question.
 - Items carry `risks`, each needing a mode: `--include-in-use` (used in the last hour,
   an agent or editor open in that checkout, uncommitted work which poo stashes first,
@@ -131,9 +133,10 @@ MCP: `poo mcp` serves the same as tools (`overview`, `list_items`, `inspect`,
 `setup_brief`, `schedules`, `backups`, `growth`, `history`). `catalog` without
 arguments is a summary; pass `bucket`, `tag`, `stack`, `id` or `query` for full rules.
 `plan` and `clean` take a `mode` (safe, in-use, dangerous) and the same filters
-(`bucket`, `tier`, `project`, `min_size`); `clean {plan}` with the same filters takes
-what that `plan` listed, though an item that changed since (a new commit, a running
-build) is skipped and says why. A `plan` with `free` that falls short says
+(`bucket`, `tier`, `project`, `min_size`). `clean {plan}` plans again from the latest
+scan, so it can take items found after the user saw the preview: to clean what the user
+approved, pass the `ids` that `plan` returned. Either way an item that changed since (a new
+commit, a running build) is skipped and says why. A `plan` with `free` that falls short says
 `reached: false` and how much more another mode would free. `clean` defaults to a dry
 run; a dry run lists in `needs_approval` the items that need the user's yes, and a real
 run refuses them until `approved_by_user`. `schedules` add/enable/run, `backups prune`
