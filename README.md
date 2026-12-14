@@ -156,6 +156,7 @@ poo plan stale              preview a plan (quick, stale, deep, emergency)
 poo clean <id>... | --plan stale [--dry-run] [--trash]
 poo free 30G                least-regret items until 30 GB are free
 poo growth                  what grew, and when the disk fills
+poo procs                   idle build daemons, dev servers and loops worth closing
 poo rules explain <path>    which rule matches and why
 ```
 

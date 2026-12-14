@@ -403,10 +403,28 @@ enum Cmd {
         #[arg(long = "keep-path")]
         keep_paths: Vec<String>,
     },
+    /// Processes worth closing: idle build daemons, dev servers left running, runaway loops.
+    Procs {
+        #[command(subcommand)]
+        cmd: Option<ProcsCmd>,
+    },
     /// Check poo's setup and environment.
     Doctor,
     /// Empty leftovers from interrupted deletes.
     Gc,
+}
+
+#[derive(Subcommand)]
+enum ProcsCmd {
+    /// List processes worth closing (the default). Takes about a second to measure.
+    Ls,
+    /// Ask a process to stop (SIGTERM), if it is still the one `poo procs` listed.
+    Quit {
+        pid: i32,
+        /// Its start time from `poo procs` (unix seconds), so a reused pid is left alone.
+        #[arg(long)]
+        started: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2090,6 +2108,34 @@ fn real_main(cli: Cli) -> R {
                 },
             )?;
         }
+        Cmd::Procs { cmd } => match cmd.unwrap_or(ProcsCmd::Ls) {
+            ProcsCmd::Ls => {
+                let list = poo::idle::suggest(std::time::Duration::from_millis(1000));
+                if out.json {
+                    emit(&out, &json!({ "suggestions": list }));
+                } else if list.is_empty() {
+                    println!("Nothing worth closing right now.");
+                } else {
+                    for p in list {
+                        let why = match p.kind {
+                            poo::idle::Kind::Daemon => format!("build daemon, idle, up {}", poo::util::span(p.age_secs as i64)),
+                            poo::idle::Kind::Server => format!("dev server, idle, up {}", poo::util::span(p.age_secs as i64)),
+                            poo::idle::Kind::Runaway => format!("{:.0}% of a core, {:.0}% on average", p.cpu, p.cpu_avg),
+                        };
+                        println!("{:>7}  {:<20} {:>9}  {}{}", p.pid, p.label, bytes(p.memory), why,
+                                 p.cwd.map(|c| format!("  in {}", c)).unwrap_or_default());
+                    }
+                }
+            }
+            ProcsCmd::Quit { pid, started } => {
+                poo::idle::quit(pid, started).map_err(|e| CliError::new("refused", 1, e))?;
+                if out.json {
+                    emit(&out, &json!({ "quit": pid }));
+                } else {
+                    println!("Asked process {} to stop.", pid);
+                }
+            }
+        },
         Cmd::Doctor => {
             let (roots, detected) = ctx.cfg.effective_roots();
             let st = poo::agent::status();
@@ -2644,7 +2690,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
 /// `poo --help` lists commands by what you want to do instead of one long list. Every
 /// visible subcommand must appear in exactly one group (a test checks).
 const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "history"]),
+    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
     ("Agents", &["mcp", "integration", "prompt", "ask", "hint"]),

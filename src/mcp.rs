@@ -97,6 +97,8 @@ fn tools() -> Value {
          }, "required": ["action"]}},
         {"name": "growth", "description": "What grew since a point in time (per bucket and group), unusual growth such as a cache that grew many GB today, and a free-space forecast (days until full). Read-only.",
          "inputSchema": {"type": "object", "properties": {"since": {"type": "string", "description": "24h, 7d (default), 2w"}}}},
+        {"name": "processes", "description": "Processes worth closing to free memory or CPU: build daemons left idle (Gradle, Kotlin, Bazel...), dev servers idle for hours (vite, Next.js, Jupyter...) and processes keeping a full core busy for a long time. Read-only: suggest them to the user, who quits them (`poo procs quit <pid> --started <started>`).",
+         "inputSchema": {"type": "object", "properties": {}}},
         {"name": "history", "description": "What poo cleaned before, newest first.",
          "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 50}}}}
     ]);
@@ -117,6 +119,7 @@ fn annotate(mut tools: Value) -> Value {
             "setup_brief" => ("Setup brief", true),
             "growth" => ("Growth and forecast", true),
             "history" => ("Cleaning history", true),
+            "processes" => ("Processes worth closing", true),
             "clean" => ("Clean items", false),
             "configure" => ("Change configuration", false),
             "schedules" => ("Scheduled cleanups", false),
@@ -245,6 +248,7 @@ fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
     let full = a.get("full").and_then(|v| v.as_bool()).unwrap_or(false);
     let rescan = full || a.get("rescan").and_then(|v| v.as_bool()).unwrap_or(false);
     match name {
+        "processes" => Ok(json!({"suggestions": crate::idle::suggest(std::time::Duration::from_millis(1000))})),
         "growth" => {
             let r = ops::report(ctx, false, ScanOptions::default())?;
             let since = s(a, "since").unwrap_or_else(|| "7d".into());
