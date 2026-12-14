@@ -1,10 +1,4 @@
 @font-face {
-  font-family: Fredoka;
-  src: url(fonts/Fredoka.woff2) format("woff2");
-  font-weight: 300 700;
-  font-display: swap;
-}
-@font-face {
   font-family: Kalam;
   src: url(fonts/Kalam.woff2) format("woff2");
   font-display: swap;
@@ -17,7 +11,7 @@ body {
   margin: 0;
   color: #34241e;
   background: #fffcf6;
-  font: 16px/1.5 Inter, system-ui, sans-serif;
+  font: 16px/1.5 Allo, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; text-decoration: none }
@@ -33,8 +27,8 @@ nav { gap: 30px; font-size: 14px; font-weight: 550; letter-spacing: -.025em }
 nav a:hover { color: #b84d22 }
 
 .intro { text-align: center; margin-top: clamp(32px, 4.8vh, 65px) }
-h1, h2 { margin: 0; font-family: Fredoka, sans-serif; font-weight: 600; letter-spacing: -.038em; line-height: 1.05 }
-h1 { position: relative; display: inline-block; font-size: clamp(44px, 7vw, 84px) }
+h1, h2 { margin: 0; font-weight: 500; letter-spacing: -.015em; line-height: 1.05 }
+h1 { position: relative; display: inline-block; font-size: clamp(40px, 5.75vw, 68px) }
 h1 b { display: inline-block; font-weight: inherit }
 h1 span { color: #aa603b }
 h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: rotate(9deg) }
@@ -43,7 +37,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   font-size: 20px; letter-spacing: -.028em; line-height: 1.48;
   color: #5c514c; text-wrap: balance;
 }
-.summary strong { white-space: nowrap; font: 560 1.13em/1 Fredoka,sans-serif; letter-spacing: -.01em }
+.summary strong { white-space: nowrap; font: 700 1.07em/1 Allo,sans-serif; letter-spacing: -.01em }
 .build { color: #c85b20 }
 .cache { color: #3379c5 }
 .sim { color: #9170c2 }
@@ -71,23 +65,23 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   --surface: #f7f1e9; --padding: 0; --depth: 6px;
   display: flex; border-radius: 50%; width: 34px; height: 34px; color: #584235;
 }
-/* A fixed socket clips the cap as it travels down its local Z axis. */
+/* Keep the hit area fixed while the cap compresses toward its base. */
 .key {
-  --travel: 14px;
-  position: relative; overflow: hidden; isolation: isolate; touch-action: manipulation;
-  padding: 0 0 5px; background: var(--rim);
-  box-shadow: 0 1px 1px #492d1a12, 0 4px 5px #492d1a1c;
-  transition: box-shadow .15s;
+  --compression: .4;
+  position: relative; touch-action: manipulation; overflow: visible;
+  padding: calc(var(--depth) / 2) 0 0; background: transparent;
+  -webkit-tap-highlight-color: transparent;
 }
-.controls .key { --travel: 10px; padding: 0 0 3px }
+.controls .key { --compression: calc(1 / 3) }
 .key-body, .key-face {
   display: flex; border-radius: inherit; height: 100%; width: 100%; pointer-events: none;
 }
 .key-body {
   position: relative; transform-style: preserve-3d; background: var(--edge);
-  /* An oblique projection keeps the label pixel-aligned. */
-  transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) translateZ(calc(-1 * var(--depth)));
-  transition: transform .2s cubic-bezier(.2,1.55,.4,1);
+  box-shadow: 0 1px 1px #492d1a12, 0 4px 5px #492d1a1c;
+  /* Keep the rounded base at z=0 and project the cap up from it. */
+  transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) scaleZ(var(--cap-scale, 1));
+  transition: transform .16s cubic-bezier(.2,1.25,.4,1), box-shadow .16s;
 }
 .key-body i {
   position: absolute; inset: 0; border-radius: inherit;
@@ -101,21 +95,13 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   box-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 1px #39221126;
   transition: box-shadow .16s;
 }
-.key::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  transition: box-shadow .14s;
-}
 @media (hover: hover) {
   .key:hover .key-face { box-shadow: inset 0 2px 2px #ffffff70, inset 0 0 14px #ffffff21 }
 }
-.key:is(:active, .pressed) { box-shadow: 0 1px 0 #fff8 }
 .key:is(:active, .pressed) .key-body {
-  transform: matrix3d(1,0,0,0, 0,1,0,0, 0,-.5,1,0, 0,0,0,1) translateZ(calc(-1 * (var(--depth) + var(--travel))));
-  transition: transform .055s ease-out;
-}
-.key:is(:active, .pressed)::after {
-  box-shadow: inset 0 6px 6px #3e240d33, inset 0 0 0 1px var(--rim);
-  transition-duration: .055s;
+  --cap-scale: var(--compression);
+  box-shadow: 0 1px 1px #492d1a12, 0 1px 2px #492d1a10;
+  transition: transform .055s ease-out, box-shadow .055s ease-out;
 }
 .availability { color: #82736b; margin: 15px 0 0; font-size: 13px; letter-spacing: -.01em }
 .availability span { margin: 0 4px }
@@ -382,7 +368,7 @@ a { cursor: pointer }
 .spark { position: absolute; top: 0; left: 0; opacity: 0; color: #fffad9; text-shadow: 0 0 8px #ffbf00; font-size: 24px; pointer-events: none }
 .p-clean:disabled { cursor: default }
 
-.pop { position: absolute; pointer-events: none; color: #fff; font: 600 clamp(16px, 2vw, 26px) Fredoka, sans-serif; text-shadow: 0 2px 4px #2a1914; white-space: nowrap }
+.pop { position: absolute; pointer-events: none; color: #fff; font: 600 clamp(16px, 2vw, 26px) Allo, sans-serif; text-shadow: 0 2px 4px #2a1914; white-space: nowrap }
 .target:disabled svg, .target:disabled .eyes { animation-play-state: paused }
 .readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
@@ -470,7 +456,7 @@ footer .scatter {
   nav { gap: 16px; font-size: 13px }
   .github svg { width: 16px }
   .brand img { width: 36px; height: 36px }
-  h1 { font-size: 9vw }
+  h1 { font-size: 8vw }
   .summary { font-size: 17px; max-width: 500px }
   .actions { gap: 9px; margin-top: 20px }
   .primary, .secondary { --padding: 10px; font-size: 14px; height: 45px; --gap: 6px }

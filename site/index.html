@@ -13,14 +13,13 @@
 <meta name="twitter:image" content="https://poo.morajabi.com/images/og.png">
 <link rel="icon" type="image/png" href="images/favicon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
-<link rel="preload" href="fonts/Inter-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/Fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 <script src="cleanup.js" defer></script>
 <style>
   @font-face {
-    font-family: Inter;
-    src: url("fonts/Inter-Variable.woff2") format("woff2");
+    font-family: Allo;
+    src: url("fonts/AlloVariableFriendly.woff2") format("woff2");
     font-weight: 100 900;
     font-display: swap;
   }
@@ -37,13 +36,15 @@
   }
   .menubar {
     position: absolute; inset: 0 0 auto 0; height: 28px; display: flex; align-items: center; justify-content: space-between;
-    padding: 0 12px; font-size: 13px; color: var(--bar-ink); background: var(--bar);
+    padding: 0 12px; gap: 16px; white-space: nowrap; font-size: 13px; color: var(--bar-ink); background: var(--bar);
     backdrop-filter: saturate(160%) blur(20px); -webkit-backdrop-filter: saturate(160%) blur(20px);
   }
-  .menus { display: flex; gap: 17px; } .menus b { font-weight: 700; }
-  .extras { display: flex; align-items: center; gap: 13px; font-variant-numeric: tabular-nums; }
+  /* Only show whole menu labels that fit beside the status items. */
+  .menus { display: flex; flex-wrap: wrap; gap: 17px; min-width: 0; height: 1lh; overflow: hidden; }
+  .menus b { font-weight: 700; }
+  .extras { display: flex; flex: none; align-items: center; gap: 13px; font-variant-numeric: tabular-nums; }
   .extras svg { width: 16px; height: 16px; display: block; }
-  .item { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: rgba(127, 127, 127, 0.24); }
+  .item { display: flex; align-items: center; justify-content: center; min-width: 96px; gap: 5px; padding: 2px 7px; border-radius: 5px; background: rgba(127, 127, 127, 0.24); }
 
   .panel {
     position: absolute; top: 34px; right: 55px; width: 320px;
@@ -78,7 +79,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .p-foot { border-top: 0.5px solid var(--panel-line); padding: 8px 15px; display: flex; justify-content: space-between; color: var(--panel-2); }
   .p-foot svg { width: 14px; height: 14px; }
-  .try { position: absolute; left: 24px; bottom: 20px; color: rgba(255, 255, 255, 0.9); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); font: 500 13px Inter, sans-serif; letter-spacing: -0.01em; transition: opacity 0.2s; }
+  .try { position: absolute; left: 24px; bottom: 20px; color: rgba(255, 255, 255, 0.9); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); font: 500 13px Allo, sans-serif; letter-spacing: -0.01em; transition: opacity 0.2s; }
 
 </style>
 </head>
