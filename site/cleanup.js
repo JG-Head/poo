@@ -1307,6 +1307,8 @@
 
   // Use the actual surface under the tip, including during touch capture.
   const nozzle = document.querySelector(".touch-vacuum");
+  const soap = document.querySelector(".touch-soap");
+  const footerZone = document.querySelector(".scatter");
   const zones = new Map();
   let heldPointer = null, scrubTimer, tipX, tipY, tool, activeZone;
   let pressTime;
@@ -1324,7 +1326,7 @@
     for (const stroke of strokes) stroke.stop();
     nextStroke = 0;
     document.querySelectorAll(".bubble").forEach(bubble => bubble.remove());
-    nozzle.hidden = true;
+    nozzle.hidden = soap.hidden = true;
     tool = null;
   }
   function trackBrush(e, initial = false) {
@@ -1346,9 +1348,12 @@
     }
     if (!tool) return;
     if (tool === "soap") whiten(tipX, tipY);
-    else if (e.pointerType !== "mouse") {
-      nozzle.hidden = false;
-      nozzle.style.transform = `translate3d(${tipX}px,${tipY}px,0) translate(-13%,-83%)`;
+    if (e.pointerType !== "mouse") {
+      const position = `translate3d(${tipX}px,${tipY}px,0)`;
+      nozzle.hidden = activeZone !== machine;
+      soap.hidden = activeZone !== footerZone;
+      if (!nozzle.hidden) nozzle.style.transform = position + " translate(-13%,-83%)";
+      if (!soap.hidden) soap.style.transform = position + " translate(-22%,-70%)";
     }
     zones.get(activeZone)?.sweep(e);
   }
@@ -1624,7 +1629,7 @@
   }
 
   const resetLaptop = setupZone(machine, laptop);
-  const resetFooter = setupZone(document.querySelector(".scatter"), scatter);
+  const resetFooter = setupZone(footerZone, scatter);
   replay.onclick = () => {
     stopSong();
     resetLaptop();
