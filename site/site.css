@@ -265,7 +265,7 @@ a { cursor: pointer }
 .target:disabled svg, .target:disabled .eyes { animation-play-state: paused }
 .readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
-#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 82px }
+#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 114px }
 h2 { font-size: 44px }
 .story { color: #584940; letter-spacing: -.012em; line-height: 1.6 }
 .story code { font-size: .95em }
@@ -339,7 +339,7 @@ footer .scatter {
 
 @media (max-width: 940px) {
   .shell { padding: 0 24px }
-  #how { display: block; max-width: 620px; margin: auto; padding-top: 70px }
+  #how { display: block; max-width: 620px; margin: auto; padding-top: 102px }
   .product { margin-top: 32px }
   .guide { transform: rotate(-5deg) translateY(-5px) }
 }
