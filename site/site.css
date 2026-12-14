@@ -389,7 +389,6 @@ h2 { font-size: 28px }
   line-height: 1.5;
 }
 .story-heading { display: flex; align-items: center; gap: 10px }
-.play-pop { font-size: 13px; color: #774023; text-decoration: underline; text-underline-offset: 3px; padding: 7px 0 }
 .founder { border-radius: 50%; order: -1; position: relative; width: 33px; flex: none }
 .founder img { display: block; width: 100%; height: auto; border-radius: 50% }
 .founder svg {

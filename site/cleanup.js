@@ -317,7 +317,7 @@
   }
 
   // Keep the cap down long enough to see even on a quick tap.
-  for (const control of document.querySelectorAll("a, button:not(.founder, .play-pop)")) {
+  for (const control of document.querySelectorAll("a, button:not(.founder)")) {
     let timer;
     function press() {
       clickSound();
@@ -371,7 +371,6 @@
   const boopFile = fetch("audio/low-boop.wav")
     .then(response => response.ok ? response.arrayBuffer() : null)
     .catch(() => null);
-  const playPop = document.querySelector(".play-pop");
   let boop;
   async function hatSound() {
     if (document.hidden) return;
@@ -381,11 +380,7 @@
     const buffer = await boop;
     if (document.hidden || audio.getAttribute("aria-pressed") === "false") return;
     // On a scroll-only visit the browser can block audio until a tap.
-    if (ctx.state !== "running" || !buffer) {
-      playPop.hidden = false;
-      return;
-    }
-    playPop.hidden = true;
+    if (ctx.state !== "running" || !buffer) return;
     const source = ctx.createBufferSource();
     const volume = ctx.createGain();
     volume.gain.value = .725;
@@ -410,7 +405,7 @@
       else popTimer = setTimeout(hatSound, 270);
     }, delay);
   }
-  founder.onclick = playPop.onclick = () => {
+  founder.onclick = () => {
     soundContext();
     replayingPop = true;
     armPop(120);
@@ -440,7 +435,7 @@
     audio.title = enabled ? "Mute sound effects" : "Enable sound effects";
     if (output) output.gain.setTargetAtTime(enabled ? 1 : 0, context.currentTime, .008);
     if (enabled) note(430, 800);
-    else { playPop.hidden = true; choir.pause(); song.pause(); }
+    else { choir.pause(); song.pause(); }
   };
 
   // An angel keeps the original silhouette. The brown target can then
