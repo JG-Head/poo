@@ -107,7 +107,7 @@ struct DiskSummary: View {
     var onReview: () -> Void
 
     var body: some View {
-        let ready = store.areas.reduce(0) { $0 + $1.reclaim }
+        let ready = store.menuAreas.reduce(0) { $0 + $1.reclaim }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -198,6 +198,17 @@ struct ReclaimList: View {
             }
             .padding(.horizontal, 9)
             .padding(.bottom, 2)
+            Picker("How far", selection: $store.menuLevel) {
+                ForEach(CleanLevel.allCases) { l in
+                    Text(l.label).tag(l).help(l.help)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .scaledControlSize(.small)
+            .padding(.horizontal, 9)
+            .padding(.bottom, 4)
+            .help(store.menuLevel.help)
             if areas.isEmpty {
                 Label("Nothing to clean", systemImage: "checkmark.circle")
                     .textStyle(.callout)

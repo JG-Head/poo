@@ -50,6 +50,13 @@ final class Store {
     var menubar = MenubarSettings.cached()
     /// Areas left out of the menu bar panel's clean (bucket/group keys).
     var menuExcludedAreas: Set<String> = []
+    /// How far the panel's Free button goes.
+    var menuLevel: CleanLevel = CleanLevel(rawValue: UserDefaults.standard.string(forKey: CleanLevel.key) ?? "") ?? .standard {
+        didSet {
+            UserDefaults.standard.set(menuLevel.rawValue, forKey: CleanLevel.key)
+            deriveMenu()
+        }
+    }
     @ObservationIgnored private(set) var live: LiveSync?
     /// Identifies the report on screen, so reloading the same file is a no-op.
     @ObservationIgnored private var reportKey: String?
@@ -77,6 +84,9 @@ final class Store {
     private(set) var areas: [AreaSummary] = []
     /// Cleanable items nothing is using, biggest first.
     private(set) var notInUse: [Item] = []
+    /// The panel's areas and items at its clean level.
+    private(set) var menuAreas: [AreaSummary] = []
+    private(set) var menuItems: [Item] = []
     /// The biggest items Poo can act on, for the overview.
     private(set) var largest: [Item] = []
     /// Report-only items (Elsewhere on This Mac), biggest first.
@@ -97,6 +107,7 @@ final class Store {
         projectItemsCache = nil
         guard let r = report else {
             areas = []; notInUse = []; reportOnly = []; bigDownloads = []; largest = []; itemIndex = [:]
+            menuAreas = []; menuItems = []
             return
         }
         largest = Array(r.items.filter { !$0.isReportOnly }.sorted { $0.total_bytes > $1.total_bytes }.prefix(12))
@@ -104,10 +115,23 @@ final class Store {
         bigDownloads = r.items.filter(\.isBigDownload).sorted { $0.total_bytes > $1.total_bytes }
         areas = AreaSummary.notInUse(r)
         notInUse = r.items.filter { $0.status == .notInUse && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+        deriveMenu()
         var idx: [String: Int] = [:]
         idx.reserveCapacity(r.items.count)
         for (n, i) in r.items.enumerated() { idx[i.id] = n }
         itemIndex = idx
+    }
+
+    private func deriveMenu() {
+        guard let r = report else { return }
+        if menuLevel == .standard {
+            menuAreas = areas
+            menuItems = notInUse
+        } else {
+            let tiers = menuLevel.tiers
+            menuAreas = AreaSummary.build(r, tiers: tiers)
+            menuItems = r.items.filter { tiers.contains($0.tier) && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+        }
     }
 
     func item(_ id: String) -> Item? {

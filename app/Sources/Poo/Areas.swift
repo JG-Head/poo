@@ -47,7 +47,10 @@ struct AreaSummary: Identifiable, Hashable {
     static func key(_ i: Item) -> String { key(bucket: i.bucket, group: i.group) }
 
     /// Areas with something not in use, biggest first.
-    static func notInUse(_ r: Report) -> [AreaSummary] {
+    static func notInUse(_ r: Report) -> [AreaSummary] { build(r, tiers: CleanLevel.standard.tiers) }
+
+    /// Areas with something in `tiers`, biggest first.
+    static func build(_ r: Report, tiers: Set<Tier>) -> [AreaSummary] {
         let visible = Dictionary(uniqueKeysWithValues: r.visibleBuckets.map { ($0.id, $0) })
         var totals: [String: UInt64] = [:]
         var unused: [String: [Item]] = [:]
@@ -57,7 +60,7 @@ struct AreaSummary: Identifiable, Hashable {
             let k = key(i)
             buckets[k] = b
             totals[k, default: 0] += i.bytes
-            if i.status == .notInUse { unused[k, default: []].append(i) }
+            if tiers.contains(i.tier) { unused[k, default: []].append(i) }
         }
         return unused.compactMap { k, items -> AreaSummary? in
             guard let b = buckets[k], let first = items.first else { return nil }
@@ -75,6 +78,7 @@ struct AreaSummary: Identifiable, Hashable {
         let tiers = Set(items.map(\.tier))
         let why: String
         if tiers == [.junk] { why = String(localized: "Leftovers nothing needs") }
+        else if tiers.contains(.warm) { why = String(localized: "Used lately, nothing running") }
         else if !tiers.contains(.idle) { why = String(localized: "Unused for a while") }
         else { why = String(localized: "Not used lately") }
 
@@ -123,6 +127,48 @@ struct AreaSummary: Identifiable, Hashable {
         if let cut = cmd.range(of: " / ") { cmd = String(cmd[..<cut.lowerBound]) }
         guard !cmd.contains(";"), !cmd.contains("<"), cmd.split(separator: " ").count <= 4 else { return nil }
         return cmd
+    }
+}
+
+/// How far the menu bar panel's Free button goes, on top of Poo's tiers. Gentle takes only
+/// what has sat unused for days, standard everything nothing is using (the "Not in use" plan),
+/// deep also what you use but nothing is running (the "Deep clean" plan), after a review.
+enum CleanLevel: String, CaseIterable, Identifiable {
+    case gentle, standard, deep
+    var id: String { rawValue }
+    static let key = "menuCleanLevel"
+
+    var tiers: Set<Tier> {
+        switch self {
+        case .gentle: return [.junk, .cold]
+        case .standard: return [.junk, .cold, .idle]
+        case .deep: return [.junk, .cold, .idle, .warm]
+        }
+    }
+
+    /// The plan a review opens with when nothing narrower is picked.
+    var plan: String? {
+        switch self {
+        case .gentle: return nil
+        case .standard: return "stale"
+        case .deep: return "deep"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .gentle: return String(localized: "Gentle")
+        case .standard: return String(localized: "Standard")
+        case .deep: return String(localized: "Deep")
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .gentle: return String(localized: "Only leftovers and what nothing has used for days. Nothing you touched lately.")
+        case .standard: return String(localized: "Everything nothing is using right now, including builds of projects you moved on from.")
+        case .deep: return String(localized: "Also builds and caches you use, as long as nothing is running. They come back when you rebuild. Opens a review first.")
+        }
     }
 }
 
