@@ -168,21 +168,14 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 /* A segment represents a clean spot, independently of its size in GB. */
 .health {
   --lamp: #ffa45c;
-  position: absolute; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 8px;
+  position: relative; display: flex; align-items: center; gap: 8px;
+  width: fit-content; margin: 19px auto 0;
 }
 .disk-button { position: relative; display: flex; border-radius: 12px; touch-action: manipulation }
 .gift {
   pointer-events: none; position: absolute; width: 26px; height: 26px;
   top: calc(50% - 13px); left: calc(50% - 13px);
   filter: drop-shadow(0 2px 0 #48240c33);
-}
-.thankful::after {
-  content: "Thank you!"; position: absolute; bottom: 85%; left: 80%; pointer-events: none;
-  white-space: nowrap; color: #522d22; background: #fff9e9; border: 2px solid currentColor;
-  border-radius: 15px 15px 15px 3px; box-shadow: 0 2px #8d5338;
-  padding: 4px 10px; font: 600 16px/1.2 Fredoka, sans-serif;
-  transform: rotate(-5deg); animation: appear .18s ease-out;
 }
 .disk { width: 61px; overflow: visible }
 .disk-eyes { transform-origin: 50% 42%; animation: blink 5s infinite }
@@ -197,7 +190,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .disk[data-face="cheer"] .cheer { display: block }
 .disk:is([data-face="angry"], [data-face="wink"], [data-face="breeze"], [data-face="cheer"], [data-face="love"]) .disk-eyes { display: none }
 .meter {
-  display: flex; gap: 2px; width: clamp(115px, 17vw, 194px); height: 23px; padding: 3px;
+  display: flex; gap: 2px; width: clamp(146px, 17vw, 184px); height: 20px; padding: 3px;
   border: 2px solid #402b23; background: #674635; border-radius: 9px;
   box-shadow: inset 0 2px 2px #2b160b80, 0 2px 0 #321d17;
 }
@@ -212,19 +205,11 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   box-shadow: inset 0 -2px 0 #288e44; animation: light-up .25s ease-out;
 }
 @keyframes light-up { 45% { transform: scaleY(1.25); filter: brightness(1.25) } }
-.tally { min-width: 42px; white-space: nowrap; font: 590 17px/1 Fredoka, sans-serif }
 @media (max-width: 740px) {
   .instruments .guide svg { display: none }
-  .instruments .guide { font-size: 17px }
-  .disk { width: 46px }
-}
-@media (max-width: 550px) {
-  .health { position: static; transform: none; gap: 6px }
-  .meter { width: clamp(90px, 32vw, 170px); height: 20px; gap: 1px }
-  .instruments .guide { position: absolute; left: 50%; top: -8px; transform: translateX(-50%); white-space: nowrap; font-size: 15px }
-  .bench .instruments { margin-top: 22px; padding-top: 8px }
+  .instruments .guide { font-size: 18px }
+  .disk { width: 52px }
   .controls { gap: 6px }
-  .tally { font-size: 15px; min-width: 33px }
 }
 .cleanup-zone {
   position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -255,7 +240,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   cursor: url(images/vacuum.png) 15 76, crosshair;
   cursor: image-set(url(images/vacuum.png) 1x, url(images/vacuum@2x.png) 2x) 15 76, crosshair;
 }
-.machine:hover .cleaner, .scatter .cleaner, .won .cleaner { visibility: hidden }
+.cleanup-zone .cleaner { visibility: hidden }
 .cleanup-zone.tracking .cleaner { visibility: visible; z-index: 2 }
 a { cursor: pointer }
 .story, .intro, footer > span { cursor: text }
@@ -265,9 +250,9 @@ a { cursor: pointer }
 
 .pop { position: absolute; pointer-events: none; color: #fff; font: 600 clamp(16px, 2vw, 26px) Fredoka, sans-serif; text-shadow: 0 2px 4px #2a1914; white-space: nowrap }
 .target:disabled svg, .target:disabled .eyes { animation-play-state: paused }
-.readout { text-align: center; margin-top: 24px; color: #695247; font-size: 14px; font-weight: 540; font-variant-numeric: tabular-nums }
+.readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
-#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 96px }
+#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 72px }
 h2 { font-size: 44px }
 .story { color: #584940; letter-spacing: -.012em; line-height: 1.6 }
 .story code { font-size: .95em }
@@ -377,7 +362,7 @@ footer .scatter {
 }
 @media (prefers-color-scheme: dark) {
   body { color: #fff7e9; background: #211b19 }
-  .summary, .story, .readout { color: #e0d4ca }
+  .summary, .story { color: #e0d4ca }
   footer, .availability { color: #bfaea3 }
   .build, h1 span, nav a:hover { color: #ffa56e }
   .cache { color: #82baff }

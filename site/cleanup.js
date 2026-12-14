@@ -406,7 +406,6 @@
   const health = document.querySelector(".health");
   const disk = health.querySelector(".disk");
   const meter = health.querySelector(".meter");
-  const tally = health.querySelector(".tally");
   meter.setAttribute("aria-valuemax", laptop.length);
   for (const spot of laptop) meter.append(document.createElement("i"));
 
@@ -457,8 +456,7 @@
     bounce = disk.animate(["none", "scale(1.18) translateY(-7px)", "scale(.94)",
       "scale(1.14) translateY(-5px)", "none"].map(transform => ({transform})),
       {duration: 640, easing: "ease-in-out"});
-    const origin = diskButton.getBoundingClientRect();
-    const mobile = origin.left < 120;
+    const mobile = innerWidth < 640;
     const pieces = ["heart", "chip", "heart", "file", "heart", "heart", "chip", "heart", "file", "heart"];
     pieces.forEach((kind, i) => {
       const gift = document.createElement("span");
@@ -467,7 +465,7 @@
       gift.innerHTML = `<svg viewBox="0 0 24 24" stroke="#542e28" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${gifts[kind]}</svg>`;
       diskButton.append(gift);
       const lane = (i % 5) - 2 + (i < 5 ? -.24 : .24);
-      const dx = mobile ? 80 + lane * 49 : lane * 74;
+      const dx = mobile ? 60 + lane * 46 : lane * 74;
       const height = (mobile ? 100 : 142) - Math.abs(lane) * 26 + (i < 5 ? 25 : 0);
       const frames = Array.from({length: 13}, (_, j) => {
         const t = j / 12;
@@ -508,8 +506,9 @@
     meter.setAttribute("aria-valuenow", count);
     meter.setAttribute("aria-valuetext", `${count} of ${laptop.length} spots clean. Disk is ${mood}.`);
     Array.from(meter.children).forEach((cell, i) => cell.classList.toggle("lit", i < count));
-    tally.textContent = count + " / " + laptop.length;
     readout.textContent = (remaining ? "" : "Sparkling clean! ") + score / 10 + " GB cleaned so far";
+    health.title = readout.textContent;
+    diskButton.title = readout.textContent + " · Tap the disk";
     if (count < previous && score) react("alarm", 850);
     else if (!spot) react(mood, 0);
     else if (!remaining) react("cheer", 1800);
@@ -729,7 +728,7 @@
         if (!bounds) measure();
         const x = Math.max(-1, Math.min(1, (e.clientX - bounds.left) / bounds.width * 2 - 1));
         const y = Math.max(0, Math.min(1, (e.clientY - bounds.top) / bounds.height));
-        gaze.style.transform = `translate(${4*x}px, ${2*y}px)`;
+        gaze.style.transform = `translate(${4*x}px, ${2*y-2}px)`;
       }
       if (pointer === e.pointerId) sweep(e);
     };

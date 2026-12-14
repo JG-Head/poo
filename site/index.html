@@ -199,70 +199,6 @@
           <path d="M3 5C0 34 40 39 46 18C50 4 27 8 40 24Q51 37 82 25m-12-5 13 5-9 11"/>
         </svg>
       </span>
-      <div class="health" data-mood="sad">
-        <button class="disk-button" type="button" aria-label="Cheer up the disk" title="Cheer me up!">
-          <svg class="disk" data-face="sad" viewBox="0 0 72 64" aria-hidden="true">
-            <defs>
-              <linearGradient id="metal" x2="0.28" y2="1">
-                <stop stop-color="white"/><stop offset="1" stop-color="#c6d0df"/>
-              </linearGradient>
-            </defs>
-            <g stroke="#37251e" stroke-width="3" stroke-linejoin="round">
-              <path d="M5 40 10 14Q11 6 19 6H53Q61 6 62 14L67 40V48Q67 57 58 57H14Q5 57 5 48Z" fill="#80899f"/>
-              <path d="M5 39 10 13Q11 5 19 5H53Q61 5 62 13L67 39Q68 47 59 47H13Q4 47 5 39Z" fill="url(#metal)"/>
-              <path d="M14 18Q14 10 21 10H36" stroke="white" fill="none" stroke-linecap="round"/>
-              <path d="M15 52H35" stroke-linecap="round" stroke-width="2.6"/>
-            </g>
-            <circle cx="55" cy="52" r="2.5" fill="var(--lamp)" stroke="#423327" stroke-width="1"/>
-            <g fill="#eda493"><ellipse cx="18" cy="35" rx="4.5" ry="2.7"/><ellipse cx="54" cy="35" rx="4.5" ry="2.7"/></g>
-            <g class="disk-eyes" fill="#282337"><g class="disk-gaze">
-              <ellipse cx="24" cy="27" rx="3.8" ry="5"/><ellipse cx="48" cy="27" rx="3.8" ry="5"/>
-              <g fill="white"><circle cx="25" cy="25" r="1.3"/><circle cx="49" cy="25" r="1.3"/></g></g>
-            </g>
-            <g stroke="#282337" stroke-linecap="round" stroke-width="3.4" fill="none">
-              <g class="expression sad">
-                <path d="M18 19Q24 19 28 15M44 15Q48 19 54 19M30 39Q36 31 42 39"/>
-              </g>
-              <path class="expression neutral" d="M31 35H41"/>
-              <path class="expression happy" d="M29 33Q36 44 43 33"/>
-              <g class="expression wink">
-                <ellipse cx="24" cy="26" rx="3" ry="4" fill="#282337"/>
-                <path d="M43 27Q48 20 54 27M30 34Q37 43 44 32"/>
-              </g>
-              <g class="expression breeze">
-                <path d="M18 20L29 26 18 29M54 20L43 26 54 29M32 33Q39 33 36 36Q40 39 32 39"/>
-              </g>
-              <g class="expression gasp">
-                <path d="M18 17Q23 12 28 16M44 16Q49 12 54 17"/>
-                <ellipse cx="36" cy="36" rx="3" ry="4" fill="#282337"/>
-              </g>
-              <g class="expression alarm">
-                <path d="M28 38L32 34 36 38 40 34 44 38"/>
-                <path d="M57 11Q46 25 57 25Q67 25 57 11Z" fill="#83dcff" stroke-width="2"/>
-              </g>
-              <g class="expression angry">
-                <path d="M16 18L30 23M42 23L56 18M29 39Q36 30 43 39" stroke-width="4"/>
-                <g fill="#282337" stroke="none">
-                  <ellipse cx="25" cy="26" rx="4" ry="5"/><ellipse cx="47" cy="26" rx="4" ry="5"/>
-                  <circle cx="26" cy="25" r="1.4" fill="white"/><circle cx="48" cy="25" r="1.4" fill="white"/>
-                </g>
-                <path d="M58 3V8H53M65 3V8H70M53 15H58V20M65 20V15H70" stroke="#d4552a" stroke-width="3.5"/>
-              </g>
-              <g class="expression love">
-                <path fill="#ec5778" stroke="#93334d" stroke-width="1.5" d="M24 32C6 19 22 14 24 21C28 14 41 19 24 32ZM48 32C30 19 46 14 48 21C52 14 65 19 48 32Z"/>
-                <path d="M30 34Q36 43 42 34"/>
-              </g>
-              <g class="expression cheer">
-                <path d="M17 27Q24 14 30 27M42 27Q49 14 55 27"/>
-                <path d="M27 32Q36 49 45 32Z" fill="#282337"/>
-                <path stroke="#bc7021" stroke-width="3" d="M2 20L-3 17M6 10L2 4M70 20L75 17M66 10L70 4"/>
-              </g>
-            </g>
-          </svg>
-        </button>
-        <div class="meter" role="progressbar" aria-label="Disk cleanup" aria-valuemin="0" aria-valuenow="0" aria-valuemax="9"></div>
-        <span class="tally" aria-hidden="true">0 / 9</span>
-      </div>
       <div class="controls">
         <button id="audio" aria-label="Sound effects" aria-pressed="true" title="Mute sound effects">
           <svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m16 9 6 6m-6 0 6-6"/></svg>
@@ -275,6 +211,69 @@
       <div class="fan left"></div><div class="fan right"></div>
       <div class="mess"></div>
       <div class="cleaner" aria-hidden="true"><img src="images/cleaner.svg" alt="" draggable="false"></div>
+    </div>
+    <div class="health" data-mood="sad">
+      <button class="disk-button" type="button" aria-label="Cheer up the disk" title="Cheer me up!">
+        <svg class="disk" data-face="sad" viewBox="0 0 72 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="metal" x2="0.28" y2="1">
+              <stop stop-color="white"/><stop offset="1" stop-color="#c6d0df"/>
+            </linearGradient>
+          </defs>
+          <g stroke="#37251e" stroke-width="3" stroke-linejoin="round">
+            <path d="M5 40 10 14Q11 6 19 6H53Q61 6 62 14L67 40V48Q67 57 58 57H14Q5 57 5 48Z" fill="#80899f"/>
+            <path d="M5 39 10 13Q11 5 19 5H53Q61 5 62 13L67 39Q68 47 59 47H13Q4 47 5 39Z" fill="url(#metal)"/>
+            <path d="M14 18Q14 10 21 10H36" stroke="white" fill="none" stroke-linecap="round"/>
+            <path d="M15 52H35" stroke-linecap="round" stroke-width="2.6"/>
+          </g>
+          <circle cx="55" cy="52" r="2.5" fill="var(--lamp)" stroke="#423327" stroke-width="1"/>
+          <g fill="#eda493"><ellipse cx="18" cy="35" rx="4.5" ry="2.7"/><ellipse cx="54" cy="35" rx="4.5" ry="2.7"/></g>
+          <g class="disk-eyes" fill="#282337"><g class="disk-gaze">
+            <ellipse cx="24" cy="27" rx="3.8" ry="5"/><ellipse cx="48" cy="27" rx="3.8" ry="5"/>
+            <g fill="white"><circle cx="25" cy="25" r="1.3"/><circle cx="49" cy="25" r="1.3"/></g></g>
+          </g>
+          <g stroke="#282337" stroke-linecap="round" stroke-width="3.4" fill="none">
+            <g class="expression sad">
+              <path d="M18 19Q24 19 28 15M44 15Q48 19 54 19M30 39Q36 31 42 39"/>
+            </g>
+            <path class="expression neutral" d="M31 35H41"/>
+            <path class="expression happy" d="M29 33Q36 44 43 33"/>
+            <g class="expression wink">
+              <ellipse cx="24" cy="26" rx="3" ry="4" fill="#282337"/>
+              <path d="M43 27Q48 20 54 27M30 34Q37 43 44 32"/>
+            </g>
+            <g class="expression breeze">
+              <path d="M18 20L29 26 18 29M54 20L43 26 54 29M32 33Q39 33 36 36Q40 39 32 39"/>
+            </g>
+            <g class="expression gasp">
+              <path d="M18 17Q23 12 28 16M44 16Q49 12 54 17"/>
+              <ellipse cx="36" cy="36" rx="3" ry="4" fill="#282337"/>
+            </g>
+            <g class="expression alarm">
+              <path d="M28 38L32 34 36 38 40 34 44 38"/>
+              <path d="M57 11Q46 25 57 25Q67 25 57 11Z" fill="#83dcff" stroke-width="2"/>
+            </g>
+            <g class="expression angry">
+              <path d="M16 18L30 23M42 23L56 18M29 39Q36 30 43 39" stroke-width="4"/>
+              <g fill="#282337" stroke="none">
+                <ellipse cx="25" cy="26" rx="4" ry="5"/><ellipse cx="47" cy="26" rx="4" ry="5"/>
+                <circle cx="26" cy="25" r="1.4" fill="white"/><circle cx="48" cy="25" r="1.4" fill="white"/>
+              </g>
+              <path d="M58 3V8H53M65 3V8H70M53 15H58V20M65 20V15H70" stroke="#d4552a" stroke-width="3.5"/>
+            </g>
+            <g class="expression love">
+              <path fill="#ec5778" stroke="#93334d" stroke-width="1.5" d="M24 32C6 19 22 14 24 21C28 14 41 19 24 32ZM48 32C30 19 46 14 48 21C52 14 65 19 48 32Z"/>
+              <path d="M30 34Q36 43 42 34"/>
+            </g>
+            <g class="expression cheer">
+              <path d="M17 27Q24 14 30 27M42 27Q49 14 55 27"/>
+              <path d="M27 32Q36 49 45 32Z" fill="#282337"/>
+              <path stroke="#bc7021" stroke-width="3" d="M2 20L-3 17M6 10L2 4M70 20L75 17M66 10L70 4"/>
+            </g>
+          </g>
+        </svg>
+      </button>
+      <div class="meter" role="progressbar" aria-label="Disk cleanup" aria-valuemin="0" aria-valuenow="0" aria-valuemax="9"></div>
     </div>
     <div class="readout" role="status"></div>
   </section>
