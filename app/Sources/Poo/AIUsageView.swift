@@ -32,12 +32,15 @@ struct AIUsageSection: View {
         let today = live.compactMap(\.tokensToday).reduce(0, +)
         let month = live.compactMap(\.tokens30d).reduce(0, +)
         let cost = live.compactMap(\.cost30d).reduce(0, +)
+        let costToday = live.compactMap(\.costToday).reduce(0, +)
         return HStack(spacing: 6) {
             Text("AI Limits").textStyle(.subheadline, weight: .semibold)
             if monitor.refreshing { ProgressView().controlSize(.mini) }
             Spacer()
             if month > 0 {
-                Text("\(Self.compact(today)) tokens today")
+                Text(costToday >= 0.5
+                     ? "\(Self.compact(today)) tokens · \(Self.usd(costToday)) today"
+                     : "\(Self.compact(today)) tokens today")
                     .textStyle(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -82,6 +85,18 @@ struct AIUsageSection: View {
         }
     }
 
+    /// "$21", "$604": API-price estimates, whole dollars.
+    static func usd(_ v: Double) -> String {
+        v.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+
+    /// "3h 20m", "6d 13h": time left at a glance.
+    static func countdown(to date: Date, now: Date = Date()) -> String {
+        let s = max(date.timeIntervalSince(now), 60)
+        let units: Set<Duration.UnitsFormatStyle.Unit> = s >= 86_400 ? [.days, .hours] : s >= 3600 ? [.hours, .minutes] : [.minutes]
+        return Duration.seconds(s).formatted(.units(allowed: units, width: .narrow, maximumUnitCount: 2))
+    }
+
     /// 4.8M, 1.6B: token counts at a glance.
     static func compact(_ n: Double) -> String {
         n.formatted(.number.notation(.compactName).precision(.significantDigits(2)))
@@ -103,43 +118,69 @@ struct AIAccountRow: View {
                 }
                 Text(verbatim: subtitle).textStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .truncationMode(.middle).help(subtitle)
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                if let c = account.costToday, c >= 0.5 {
+                    Text(verbatim: AIUsageSection.usd(c))
+                        .textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .fixedSize()
+                        .help(costHelp(c))
+                }
             }
             if let e = account.error, account.windows.isEmpty {
                 Text(verbatim: e).textStyle(.caption).foregroundStyle(.orange).lineLimit(2).help(e)
                     .padding(.leading, 14)
             } else {
-                LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 4) {
                     ForEach(account.windows) { AIWindowBar(window: $0) }
                 }
                 .padding(.leading, 14)
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
         .modifier(HoverRow())
         .contextMenu {
             Button("Open CodexBar") { AIUsageSection.openCodexBar() }
         }
     }
 
-    /// Plan or account, then reset credits when there are any.
+    /// Plan or account, then reset credits and balance when there are any.
     private var subtitle: String {
         var parts = [account.plan, account.account].compactMap { $0 }.filter { !$0.isEmpty }
         if let n = account.resetCredits, n > 0 { parts.append(String(localized: "\(n) reset credits")) }
+        if let b = account.balance { parts.append(String(localized: "\(b) balance")) }
         return parts.joined(separator: " · ")
+    }
+
+    private func costHelp(_ today: Double) -> String {
+        var s = String(localized: "Today's tokens would cost about \(AIUsageSection.usd(today)) at API prices.")
+        if let m = account.cost30d, let t = account.tokens30d {
+            s += "\n" + String(localized: "Last 30 days: \(AIUsageSection.compact(t)) tokens, about \(AIUsageSection.usd(m)).")
+        }
+        return s
     }
 }
 
-/// "Session 91%" over a thin bar that warms near the limit; reset and pace in the tooltip.
+/// "Session · 3h 20m   91%" over a thin bar that warms near the limit. A tick on the bar marks
+/// where a steady pace would be by now; it turns orange when this pace runs out before the reset.
 struct AIWindowBar: View {
     var window: AIWindowUsage
 
     var body: some View {
+        let now = Date()
         let f = window.usedPercent / 100
+        let expected = window.expectedPercent(now: now)
+        let runsOut = window.runsOut(now: now)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Text(verbatim: shortLabel).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let r = window.resetAt {
+                    Text(verbatim: AIUsageSection.countdown(to: r, now: now))
+                        .foregroundStyle(runsOut != nil || f >= 1 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.tertiary))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 Spacer(minLength: 2)
                 Text(verbatim: "\(Int(window.usedPercent.rounded()))%")
                     .monospacedDigit()
@@ -150,24 +191,30 @@ struct AIWindowBar: View {
             .textStyle(.caption)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.16))
+                    Capsule().fill(Color.secondary.opacity(0.16)).frame(height: 4)
                     Capsule().fill(f >= 0.9 ? Color.red : f >= 0.75 ? Color.orange : Color.accentColor)
-                        .frame(width: max(2, g.size.width * f))
+                        .frame(width: max(2, g.size.width * f), height: 4)
+                    if let e = expected, f < 1 {
+                        Capsule()
+                            .fill(runsOut != nil ? Color.orange : Color.primary.opacity(0.55))
+                            .frame(width: 2, height: 6)
+                            .offset(x: min(max(g.size.width * e / 100 - 1, 0), g.size.width - 2))
+                    }
                 }
             }
-            .frame(height: 4)
+            .frame(height: 6)
         }
-        .help(help)
+        .help(help(now: now, expected: expected, runsOut: runsOut))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)
-        .accessibilityValue(help)
+        .accessibilityValue(help(now: now, expected: expected, runsOut: runsOut))
     }
 
-    /// Session and weekly windows by their length; anything else by CodexBar's label.
+    /// Session and weekly windows by name; anything else by CodexBar's label, shortened.
     private var shortLabel: String {
-        switch window.id {
+        switch window.label.lowercased() {
         case "session": return String(localized: "Session")
-        case "weekly": return String(localized: "Week")
+        case "weekly", "week": return String(localized: "Week")
         default:
             return window.label
                 .replacingOccurrences(of: " 5-hour", with: " 5h")
@@ -175,16 +222,50 @@ struct AIWindowBar: View {
         }
     }
 
-    private var help: String {
-        let now = Date()
+    private func help(now: Date, expected: Double?, runsOut: Date?) -> String {
         let used = "\(Int(window.usedPercent.rounded()))%"
         var lines = [String(localized: "\(window.label): \(used) used")]
         if let r = window.resetAt {
             lines.append(String(localized: "Resets \(Fmt.ago(r)), \(r.formatted(date: .abbreviated, time: .shortened))"))
         }
-        if let out = window.runsOut(now: now) {
+        if let e = expected, window.usedPercent < 100 {
+            let delta = Int((window.usedPercent - e).rounded())
+            let points = "\(abs(delta))%"
+            if delta >= 3 {
+                lines.append(String(localized: "\(points) ahead of a steady pace"))
+            } else if delta <= -3 {
+                lines.append(String(localized: "\(points) behind a steady pace, with room to spare"))
+            } else {
+                lines.append(String(localized: "On a steady pace"))
+            }
+        }
+        if let out = runsOut {
             lines.append(String(localized: "At this pace it runs out \(Fmt.ago(out))"))
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// The 5-hour AI limits together, for the ring next to memory and CPU: how much of them is used
+/// on average, and each one in the tooltip.
+struct AIFiveHour {
+    var average: Double
+    var help: String
+
+    init?(_ accounts: [AIAccountUsage], now: Date = Date()) {
+        let rows = accounts.flatMap { a in a.windows.filter(\.isFiveHour).map { (a, $0) } }
+        guard !rows.isEmpty else { return nil }
+        average = rows.map(\.1.usedPercent).reduce(0, +) / Double(rows.count)
+        var lines = [String(localized: "Average use of your 5-hour AI limits")]
+        for (a, w) in rows.sorted(by: { $0.1.usedPercent > $1.1.usedPercent }) {
+            let name = a.windows.filter(\.isFiveHour).count > 1 ? "\(a.title) · \(w.label)" : a.title
+            let used = "\(Int(w.usedPercent.rounded()))%"
+            if let r = w.resetAt {
+                lines.append(String(localized: "\(name): \(used), resets in \(AIUsageSection.countdown(to: r, now: now))"))
+            } else {
+                lines.append(String(localized: "\(name): \(used)"))
+            }
+        }
+        help = lines.joined(separator: "\n")
     }
 }

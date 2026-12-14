@@ -124,5 +124,7 @@ final class AIAlertTests: XCTestCase {
         XCTAssertEqual(AIAlertEngine.period(kind: "antigravity-quota-summary-gemini-5h", label: "Gemini 5-hour"), 5 * 3600)
         XCTAssertEqual(AIAlertEngine.period(kind: "antigravity-quota-summary-3p-weekly", label: "Claude/GPT weekly"), 7 * 86_400)
         XCTAssertEqual(AIAlertEngine.period(kind: "session", label: "Session"), 5 * 3600)
+        // Grok's weekly limit comes as kind "session", label "Weekly": the label wins.
+        XCTAssertEqual(AIAlertEngine.period(kind: "session", label: "Weekly"), 7 * 86_400)
     }
 }

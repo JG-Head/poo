@@ -19,7 +19,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsMonitor {
-                SystemGauges(monitor: monitor)
+                SystemGauges(monitor: monitor, ai: showsAI ? AIUsageMonitor.shared.accounts : nil)
                     .padding(.horizontal, 10)
                     .padding(.top, 12)
                     .padding(.bottom, 10)
@@ -65,7 +65,7 @@ struct MenuBarView: View {
             }
             if showsUsage {
                 Divider()
-                UsageList(monitor: monitor)
+                UsageList(monitor: monitor, limit: showsAI ? 4 : 5)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 10)
             }

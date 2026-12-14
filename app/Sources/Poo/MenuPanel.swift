@@ -7,6 +7,8 @@ import SwiftUI
 /// Four rings: memory, CPU, GPU and battery.
 struct SystemGauges: View {
     var monitor: SystemMonitor
+    /// AI accounts, for a fifth ring with the 5-hour limits; nil leaves it out.
+    var ai: [AIAccountUsage]? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -27,6 +29,10 @@ struct SystemGauges: View {
             } else {
                 RingGauge(label: SystemMonitor.Metric.energy.label, fraction: nil, value: "", symbol: "powerplug.fill",
                           help: String(localized: "On power adapter"))
+            }
+            if let ai, let five = AIFiveHour(ai) {
+                RingGauge(label: String(localized: "AI 5h"), fraction: five.average / 100,
+                          value: Self.percent(five.average / 100), help: five.help)
             }
         }
         .frame(maxWidth: .infinity)
@@ -309,11 +315,13 @@ struct HoverRow: ViewModifier {
 /// The apps using the most memory, CPU, GPU or energy right now.
 struct UsageList: View {
     var monitor: SystemMonitor
+    /// How many apps to list; fewer when the AI limits also need room.
+    var limit = 5
     @AppStorage("menuUsageMetric") private var metricRaw = SystemMonitor.Metric.memory.rawValue
 
     var body: some View {
         let metric = SystemMonitor.Metric(rawValue: metricRaw) ?? .memory
-        let top = monitor.top(metric)
+        let top = monitor.top(metric, limit: limit)
         let peak = max(top.first?.value(metric) ?? 0, 0.0001)
         VStack(alignment: .leading, spacing: 6) {
             HStack {

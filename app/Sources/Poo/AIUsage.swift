@@ -69,11 +69,22 @@ struct AICostReport: Decodable {
     struct Day: Decodable { var date: String; var totalTokens: Double?; var totalCost: Double? }
 }
 
-/// `codexbar usage --format json`: only what the dashboard leaves out (reset credits).
+/// `codexbar usage --format json`: only what the dashboard leaves out (reset credits, and the
+/// prepaid balance some providers have, like Grok's).
 struct AIUsageReport: Decodable {
     var provider: String
     var resetCredits: ResetCredits?
+    var usage: Usage?
     struct ResetCredits: Decodable { var available: Int?; var nextExpiresAt: Date? }
+    struct Usage: Decodable { var providerCost: ProviderCost? }
+    struct ProviderCost: Decodable { var balance: Double?; var currencyCode: String? }
+
+    /// "$30.48": a money balance only (Codex reports "Credits" with nothing in them).
+    var balance: String? {
+        guard let c = usage?.providerCost, let b = c.balance, b > 0, let code = c.currencyCode, code.count == 3,
+              code == code.uppercased() else { return nil }
+        return b.formatted(.currency(code: code))
+    }
 }
 
 /// `codexbar usage --provider X --all-accounts --format json`: one entry per signed-in account.
@@ -118,6 +129,15 @@ struct AIWindowUsage: Identifiable, Equatable {
     var resetAt: Date?
     var period: TimeInterval?
 
+    /// How much a steady pace would have used by now: where the bar "should" be.
+    func expectedPercent(now: Date) -> Double? {
+        guard let resetAt, let period, period > 0, resetAt > now else { return nil }
+        let elapsed = period - resetAt.timeIntervalSince(now)
+        return min(max(elapsed / period * 100, 0), 100)
+    }
+
+    var isFiveHour: Bool { period == 5 * 3600 }
+
     /// At this pace, when the window runs out before its reset; nil when it lasts.
     func runsOut(now: Date) -> Date? {
         guard let resetAt, let period, usedPercent > 0, usedPercent < 100, resetAt > now else { return nil }
@@ -145,6 +165,10 @@ struct AIAccountUsage: Identifiable, Equatable {
     var tokensToday: Double?
     var tokens30d: Double?
     var cost30d: Double?
+    /// What today's tokens would cost at API prices (local logs, the active account only).
+    var costToday: Double?
+    /// Prepaid balance left, already formatted ("$30.48").
+    var balance: String?
     var resetCredits: Int?
     var creditsExpire: Date?
 
@@ -180,6 +204,7 @@ final class AIUsageMonitor {
     private var lastExtras: Date?
     private var costs: [String: AICostReport] = [:]
     private var credits: [String: AIUsageReport.ResetCredits] = [:]
+    private var balances: [String: String] = [:]
     private var dashboard: AIDashboard?
     private var perAccount: [String: [AIAccountReport]] = [:]
     /// Providers whose extra accounts CodexBar only reports through `usage --all-accounts`.
@@ -223,18 +248,9 @@ final class AIUsageMonitor {
         } catch {
             problem = .failed(error.localizedDescription)
         }
-        if force || lastExtras.map({ Date().timeIntervalSince($0) > Self.extrasInterval }) ?? true {
-            lastExtras = Date()
-            if let d = try? await CodexBarCLI.run(bin, ["cost", "--format", "json", "--days", "30"]),
-               let reports = try? CodexBarCLI.decoder.decode([AICostReport].self, from: d) {
-                costs = Dictionary(reports.map { ($0.provider, $0) }, uniquingKeysWith: { a, _ in a })
-            }
-            if let d = try? await CodexBarCLI.run(bin, ["usage", "--format", "json"]),
-               let reports = try? CodexBarCLI.decoder.decode([AIUsageReport].self, from: d) {
-                credits = Dictionary(reports.compactMap { r in r.resetCredits.map { (r.provider, $0) } }, uniquingKeysWith: { a, _ in a })
-            }
-        }
         guard let dashboard else { return }
+        // The dashboard alone answers in seconds: show it while the rest loads.
+        publish(dashboard)
         let enabledIDs = Set(dashboard.providers.filter { $0.enabled ?? true }.map(\.id))
         for id in Self.multiAccountProviders {
             guard enabledIDs.contains(id),
@@ -244,14 +260,33 @@ final class AIUsageMonitor {
             let named = reports.filter { $0.name != nil }
             perAccount[id] = named.count > 1 ? named : nil
         }
-        accounts = Self.accounts(dashboard, costs: costs, credits: credits, perAccount: perAccount)
-        updatedAt = Date()
+        publish(dashboard)
+        if force || lastExtras.map({ Date().timeIntervalSince($0) > Self.extrasInterval }) ?? true {
+            lastExtras = Date()
+            if let d = try? await CodexBarCLI.run(bin, ["cost", "--format", "json", "--days", "30"]),
+               let reports = try? CodexBarCLI.decoder.decode([AICostReport].self, from: d) {
+                costs = Dictionary(reports.map { ($0.provider, $0) }, uniquingKeysWith: { a, _ in a })
+            }
+            if let d = try? await CodexBarCLI.run(bin, ["usage", "--format", "json"]),
+               let reports = try? CodexBarCLI.decoder.decode([AIUsageReport].self, from: d) {
+                credits = Dictionary(reports.compactMap { r in r.resetCredits.map { (r.provider, $0) } }, uniquingKeysWith: { a, _ in a })
+                balances = Dictionary(reports.compactMap { r in r.balance.map { (r.provider, $0) } }, uniquingKeysWith: { a, _ in a })
+            }
+            publish(dashboard)
+        }
+        // Alerts only on the full picture, so an account never looks new for one step.
         AIUsageAlerter.shared.observe(accounts)
+    }
+
+    private func publish(_ dashboard: AIDashboard) {
+        accounts = Self.accounts(dashboard, costs: costs, credits: credits, balances: balances, perAccount: perAccount)
+        updatedAt = Date()
     }
 
     /// Providers become rows: one per account when CodexBar lists several, else one.
     static func accounts(_ d: AIDashboard, costs: [String: AICostReport], credits: [String: AIUsageReport.ResetCredits],
-                         perAccount: [String: [AIAccountReport]] = [:]) -> [AIAccountUsage] {
+                         balances: [String: String] = [:], perAccount: [String: [AIAccountReport]] = [:],
+                         now: Date = Date()) -> [AIAccountUsage] {
         let today = Self.dayFormatter.string(from: Date())
         var out: [AIAccountUsage] = []
         let providers = d.providers.filter { $0.enabled ?? true }
@@ -267,12 +302,15 @@ final class AIUsageMonitor {
                     AIWindowUsage(id: w.kind, label: w.label ?? w.kind, usedPercent: min(max(w.usedPercent ?? 0, 0), 100),
                                   resetAt: w.resetAt, period: AIAlertEngine.period(kind: w.kind, label: w.label ?? ""))
                 }
+                .map { fresh($0, now: now) }
             }
             let base = AIAccountUsage(
                 id: "\(p.id)/default", provider: p.id, providerName: name, account: nil, plan: p.identity?.plan, color: color,
                 windows: windows(p.windows), error: p.error?.message, incident: incident,
                 tokensToday: cost?.totals == nil ? nil : cost?.daily?.first { $0.date == today }?.totalTokens ?? 0,
                 tokens30d: cost?.totals?.totalTokens, cost30d: cost?.totals?.totalCost,
+                costToday: cost?.totals == nil ? nil : cost?.daily?.first { $0.date == today }?.totalCost ?? 0,
+                balance: balances[p.id],
                 resetCredits: rc?.available, creditsExpire: rc?.nextExpiresAt)
             if let reports = perAccount[p.id] {
                 let active = p.identity?.accountEmail
@@ -282,12 +320,12 @@ final class AIUsageMonitor {
                     row.id = "\(p.id)/\(name)"
                     row.account = name
                     row.plan = r.usage?.loginMethod.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? base.plan
-                    row.windows = r.windows
+                    row.windows = r.windows.map { fresh($0, now: now) }
                     row.error = r.error?.message
                     row.resetCredits = r.resetCredits?.available
                     row.creditsExpire = r.resetCredits?.nextExpiresAt
                     // Local token history belongs to the account CodexBar has active.
-                    if name != active { row.tokensToday = nil; row.tokens30d = nil; row.cost30d = nil }
+                    if name != active { row.tokensToday = nil; row.tokens30d = nil; row.cost30d = nil; row.costToday = nil }
                     out.append(row)
                 }
             } else if let accts = p.accounts, accts.count > 1 {
@@ -299,7 +337,9 @@ final class AIUsageMonitor {
                     row.windows = windows(a.windows)
                     row.error = a.error?.message
                     // Local token history and credits belong to the machine's active account.
-                    if a.active != true { row.tokensToday = nil; row.tokens30d = nil; row.cost30d = nil; row.resetCredits = nil }
+                    if a.active != true {
+                        row.tokensToday = nil; row.tokens30d = nil; row.cost30d = nil; row.costToday = nil; row.resetCredits = nil
+                    }
                     out.append(row)
                 }
             } else {
@@ -307,6 +347,16 @@ final class AIUsageMonitor {
             }
         }
         return out
+    }
+
+    /// A window whose reset time has passed has reset, whatever CodexBar last read: it is
+    /// empty until the next read says otherwise.
+    static func fresh(_ w: AIWindowUsage, now: Date) -> AIWindowUsage {
+        guard let r = w.resetAt, r <= now else { return w }
+        var w = w
+        w.usedPercent = 0
+        w.resetAt = nil
+        return w
     }
 
     private static let dayFormatter: DateFormatter = {

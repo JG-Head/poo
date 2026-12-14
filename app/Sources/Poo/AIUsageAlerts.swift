@@ -180,8 +180,14 @@ enum AIAlertEngine {
     }
 
     /// The window length a kind or label names.
+    /// The label wins over the kind: CodexBar reports Grok's weekly limit as kind "session",
+    /// label "Weekly".
     static func period(kind: String, label: String) -> TimeInterval? {
-        let s = (kind + " " + label).lowercased()
+        period(label) ?? period(kind)
+    }
+
+    private static func period(_ text: String) -> TimeInterval? {
+        let s = text.lowercased()
         if s.contains("session") || s.contains("5h") || s.contains("5-hour") || s.contains("five") { return 5 * 3600 }
         if s.contains("week") { return 7 * 86_400 }
         if s.contains("month") { return 30 * 86_400 }
