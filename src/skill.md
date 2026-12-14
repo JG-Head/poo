@@ -126,6 +126,8 @@ poo rules ls --hits         rules that matched on this machine
 poo rules disable --tag <t> turn a whole pack off (also --group, --bucket, --stack)
 poo procs                   idle build daemons, dev servers left running, runaway loops
 poo procs quit <pid> --started <t>  stop one, after the user said yes
+poo apps [--days 90]        apps not opened in a while, size + leftovers in ~/Library
+poo apps uninstall <app> --keep-data --yes  to the Trash, after the user said yes
 ```
 
 MCP: `poo mcp` serves the same as tools (`overview`, `list_items`, `inspect`,

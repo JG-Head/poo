@@ -99,6 +99,8 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"since": {"type": "string", "description": "24h, 7d (default), 2w"}}}},
         {"name": "processes", "description": "Processes worth closing to free memory or CPU: build daemons left idle (Gradle, Kotlin, Bazel...), dev servers idle for hours (vite, Next.js, Jupyter...) and processes keeping a full core busy for a long time. Read-only: suggest them to the user, who quits them (`poo procs quit <pid> --started <started>`).",
          "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "unused_apps", "description": "Apps in /Applications not opened for a while, with their size and what they keep in ~/Library (leftovers flagged data: saves, documents, libraries). Read-only: suggest them to the user, who uninstalls from Poo's Unused Apps or with `poo apps uninstall <path>` (moves to the Trash, keeps data unless asked).",
+         "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 90, "description": "Unused for at least this many days"}}}},
         {"name": "history", "description": "What poo cleaned before, newest first.",
          "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 50}}}}
     ]);
@@ -120,6 +122,7 @@ fn annotate(mut tools: Value) -> Value {
             "growth" => ("Growth and forecast", true),
             "history" => ("Cleaning history", true),
             "processes" => ("Processes worth closing", true),
+            "unused_apps" => ("Unused apps", true),
             "clean" => ("Clean items", false),
             "configure" => ("Change configuration", false),
             "schedules" => ("Scheduled cleanups", false),
@@ -249,6 +252,10 @@ fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
     let rescan = full || a.get("rescan").and_then(|v| v.as_bool()).unwrap_or(false);
     match name {
         "processes" => Ok(json!({"suggestions": crate::idle::suggest(std::time::Duration::from_millis(1000))})),
+        "unused_apps" => {
+            let days = a.get("days").and_then(|v| v.as_i64()).unwrap_or(90).max(0);
+            Ok(json!({"apps": crate::apps::list(Some(days)), "days": days}))
+        }
         "growth" => {
             let r = ops::report(ctx, false, ScanOptions::default())?;
             let since = s(a, "since").unwrap_or_else(|| "7d".into());
