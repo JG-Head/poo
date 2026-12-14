@@ -160,13 +160,13 @@ struct MenuBarView: View {
             // The disk bar is part of the summary at the top.
             EmptyView()
         case .areas:
-            let areas = config.order(store.areas)
+            let areas = config.order(store.menuAreas)
             if store.menuSession == nil {
                 Divider()
                 ReclaimList(areas: areas, limit: max(config.max_areas, 1), disabled: store.busy,
                             onReview: { openReview(areas: $0) },
                             onOpen: { a in
-                                nav.browse(bucket: a.bucket.id, group: a.group, statuses: [.notInUse])
+                                nav.browse(bucket: a.bucket.id, group: a.group, statuses: store.menuLevel == .deep ? [.notInUse, .inUse] : [.notInUse])
                                 open(.browse)
                             },
                             onOpenAll: {
@@ -264,23 +264,34 @@ struct MenuBarView: View {
     /// Cleans the ticked areas right away: only what nothing uses, and only what needs no
     /// review. Anything else goes through the window's review (see `quickClean`).
     private var freeButton: some View {
-        let areas = config.order(store.areas)
+        let areas = config.order(store.menuAreas)
         let limit = max(config.max_areas, 1)
         let selected = ReclaimList.selected(areas, limit: limit, excluded: store.menuExcludedAreas)
         let total = selected.reduce(0) { $0 + $1.reclaim }
+        // At the deep level, items in use go through a review first.
+        let reviews = store.menuLevel == .deep && selected.contains { a in a.items.contains { $0.status != .notInUse } }
         return Button {
             quickClean(areas: selected.count == areas.count ? nil : Set(selected.map(\.id)))
         } label: {
-            Text(total > 0 ? "Free \(Fmt.bytes(total))" : areas.isEmpty ? "Nothing to Free" : "Pick What to Free")
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .frame(maxWidth: .infinity)
+            Group {
+                if total == 0 {
+                    Text(areas.isEmpty ? "Nothing to Free" : "Pick What to Free")
+                } else if reviews {
+                    Text("Review \(Fmt.bytes(total))…")
+                } else {
+                    Text("Free \(Fmt.bytes(total))")
+                }
+            }
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(store.busy || total == 0)
         .animation(.snappy, value: total)
-        .help("Cleans right away. Only items nothing is using, and only what's safe without a review.")
+        .help(reviews ? String(localized: "Some of these are in use: Poo opens a review before cleaning.")
+                      : String(localized: "Cleans right away. Only items nothing is using, and only what's safe without a review."))
     }
 
     private var footerControls: some View {
@@ -372,7 +383,7 @@ struct MenuBarView: View {
     private func bigDownloadsHint(_ r: Report) -> UInt64? {
         let big = store.bigDownloads.reduce(0) { $0 + $1.total_bytes }
         guard big >= 1_000_000_000 else { return nil }
-        let safe = store.areas.reduce(0) { $0 + $1.reclaim }
+        let safe = store.menuAreas.reduce(0) { $0 + $1.reclaim }
         // The low-space threshold from Settings (10% by default), even with the tint off.
         let low = store.lowDisk || store.spaceLevel != .ok
             || config.threshold(total: r.disk.total).map { r.disk.free < $0 } == true
@@ -381,11 +392,16 @@ struct MenuBarView: View {
 
     /// The panel's Clean buttons clean on the spot: only what nothing is using, and only what
     /// needs no review (safe mode). Anything riskier goes through the window's review.
+    /// At the deep level, anything in use goes through the review as a whole.
     private func quickClean(bucket: String? = nil, areas: Set<String>? = nil) {
         guard store.menuSession == nil, !store.busy else { return }
-        var items = store.notInUse
+        var items = bucket == nil ? store.menuItems : store.notInUse
         if let bucket { items = items.filter { $0.bucket == bucket } }
         if let areas { items = items.filter { areas.contains(AreaSummary.key($0)) } }
+        let safe = { (i: Item) in (i.risks ?? []).allSatisfy { ($0.mode ?? .safe) == .safe } && i.status == .notInUse }
+        if bucket == nil, store.menuLevel == .deep, !items.allSatisfy(safe) {
+            return openReview(areas: areas)
+        }
         items = items.filter { ($0.risks ?? []).allSatisfy { ($0.mode ?? .safe) == .safe } }
         guard !items.isEmpty else { return openReview(bucket: bucket, areas: areas) }
         withAnimation(.smooth) { store.menuSession = store.startClean(items, mode: .safe) }
@@ -399,9 +415,11 @@ struct MenuBarView: View {
         if let bucket {
             nav.review(items: notInUse.filter { $0.bucket == bucket })
         } else if let areas {
-            nav.review(items: notInUse.filter { areas.contains(AreaSummary.key($0)) })
+            nav.review(items: store.menuItems.filter { areas.contains(AreaSummary.key($0)) })
+        } else if let plan = store.menuLevel.plan {
+            nav.review(plan: plan)
         } else {
-            nav.review(plan: "stale")
+            nav.review(items: store.menuItems)
         }
         open(nav.section ?? .overview)
     }
@@ -564,7 +582,7 @@ struct HealthLine: View {
 
     var body: some View {
         // The same total the area picker offers, so the numbers agree.
-        let safe = store.areas.reduce(0) { $0 + $1.reclaim }
+        let safe = store.menuAreas.reduce(0) { $0 + $1.reclaim }
         HStack(spacing: 5) {
             switch store.spaceLevel {
             case .critical: Label("Very low", systemImage: "circle.fill").foregroundStyle(.red)
