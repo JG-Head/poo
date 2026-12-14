@@ -159,6 +159,7 @@ struct ItemRow: View {
                     if let a = item.agent {
                         Text(a).textStyle(.caption2).padding(.horizontal, 4).background(.quaternary, in: Capsule()).fixedSize()
                     }
+                    AgentVerdictMark(item: item)
                 }
                 Text(subtitle ?? item.why)
                     .textStyle(.caption)

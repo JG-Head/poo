@@ -159,6 +159,7 @@ poo growth                  what grew, and when the disk fills
 poo procs                   idle build daemons, dev servers and loops worth closing
 poo apps                    apps not opened in 90 days, with what they keep in ~/Library
 poo apps uninstall <app>    move an app and its leftovers to the Trash (--keep-data)
+poo advice run              a coding agent's read-only verdict on check-first items
 poo rules explain <path>    which rule matches and why
 ```
 

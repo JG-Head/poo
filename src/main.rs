@@ -304,6 +304,11 @@ enum Cmd {
         #[arg(default_value = "overview")]
         target: String,
     },
+    /// A coding agent's read-only opinion on items poo can't judge (safe, keep, unsure).
+    Advice {
+        #[command(subcommand)]
+        cmd: Option<AdviceCmd>,
+    },
     /// Open an agent (Claude Code, Codex, Cursor...) with a brief about a target.
     Ask {
         #[arg(default_value = "overview")]
@@ -453,6 +458,33 @@ enum ProcsCmd {
         #[arg(long)]
         started: u64,
     },
+}
+
+#[derive(Subcommand)]
+enum AdviceCmd {
+    /// Show the last review (the default).
+    Show,
+    /// Ask a coding agent, headless and read-only, about check-first and unclassified items.
+    /// It never cleans: verdicts only.
+    Run {
+        /// claude or codex; default agents.review_with, else the first installed.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Most items to ask about, biggest first.
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// Seconds before the agent is stopped.
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        /// Background run: only with agents.review_when_low on, once a day, not on a low battery.
+        #[arg(long)]
+        auto: bool,
+        /// Language for the reasons (es, de, ja...).
+        #[arg(long)]
+        lang: Option<String>,
+    },
+    /// Forget the stored verdicts.
+    Clear,
 }
 
 #[derive(Subcommand)]
@@ -2039,6 +2071,64 @@ fn real_main(cli: Cli) -> R {
         }
         Cmd::Schedule { cmd } => schedule_cmd(&mut ctx, &out, cmd.unwrap_or(ScheduleCmd::Ls))?,
         Cmd::Backups { cmd } => backups_cmd(&ctx, &out, cmd.unwrap_or(BackupsCmd::Ls))?,
+        Cmd::Advice { cmd } => match cmd.unwrap_or(AdviceCmd::Show) {
+            AdviceCmd::Show => {
+                let a = poo::advice::load();
+                if out.json {
+                    emit(&out, &json!({ "advice": a }));
+                } else if let Some(a) = a.filter(|a| !a.opinions.is_empty() || a.error.is_some()) {
+                    if let Some(t) = a.at {
+                        println!("{} reviewed these {}:", a.agent.as_deref().unwrap_or("An agent"), poo::util::age(t));
+                    }
+                    for o in &a.opinions {
+                        let v = match o.verdict {
+                            poo::advice::Verdict::Safe => "safe",
+                            poo::advice::Verdict::Keep => "keep",
+                            poo::advice::Verdict::Unsure => "unsure",
+                        };
+                        println!("{:<7} {:>9}  {}\n        {}", v, bytes(o.bytes), tilde(std::path::Path::new(&o.path)), o.reason);
+                    }
+                    if let Some(e) = &a.error {
+                        println!("Last attempt failed: {}", e);
+                    }
+                } else {
+                    println!("No review yet. `poo advice run` asks a coding agent, read-only.");
+                }
+            }
+            AdviceCmd::Run { agent, limit, timeout, auto, lang } => {
+                let r = ops::report(&ctx, false, scan_opts(&out, false))?;
+                clear_progress(&out);
+                if !out.json && !auto {
+                    eprintln!("Asking an agent about up to {} items, read-only. This can take a few minutes...", limit);
+                }
+                let o = poo::advice::Options { agent, limit: limit.max(1), timeout: std::time::Duration::from_secs(timeout.max(30)), auto, lang };
+                let res = poo::advice::run(&ctx.cfg, &ctx.cat, &r, &o).map_err(|e| CliError::new("agent_failed", 1, format!("{:#}", e)))?;
+                if out.json {
+                    emit(&out, &serde_json::to_value(&res).unwrap_or_default());
+                } else {
+                    match res {
+                        poo::advice::Outcome::Reviewed { agent, asked, safe, keep, unsure, safe_bytes } => {
+                            println!("{} looked at {} items: {} safe ({}), {} keep, {} unsure. `poo advice` lists them.", agent, asked, safe, bytes(safe_bytes), keep, unsure)
+                        }
+                        poo::advice::Outcome::Skipped { reason } => println!("Skipped: {}.", match reason.as_str() {
+                            "off" => "agents.review_when_low is off",
+                            "today" => "already reviewed in the last day",
+                            "battery" => "on battery below 30%",
+                            "nothing" => "no check-first or unclassified items of 100 MB or more",
+                            r => r,
+                        }),
+                    }
+                }
+            }
+            AdviceCmd::Clear => {
+                poo::advice::clear()?;
+                if out.json {
+                    emit(&out, &json!({ "cleared": true }));
+                } else {
+                    println!("Forgot the agent's verdicts.");
+                }
+            }
+        },
         Cmd::Prompt { target } => {
             let r = ops::report(&ctx, false, scan_opts(&out, false))?;
             clear_progress(&out);
@@ -2761,7 +2851,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
     ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
-    ("Agents", &["mcp", "integration", "prompt", "ask", "hint"]),
+    ("Agents", &["mcp", "integration", "prompt", "ask", "advice", "hint"]),
     ("Set up and extend", &["setup", "roots", "config", "buckets", "rules", "mods", "catalog", "suggest", "doctor", "update"]),
 ];
 
