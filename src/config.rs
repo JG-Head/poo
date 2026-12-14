@@ -57,11 +57,16 @@ pub struct AgentsConfig {
     pub terminal_app: String,
     /// Launcher `poo ask` uses when none is named.
     pub default_launcher: Option<String>,
+    /// Poo.app asks a coding agent about unclear items (check-first, unclassified) when free
+    /// space runs low, at most once a day. Read-only: it never cleans.
+    pub review_when_low: bool,
+    /// Agent for that review: claude | codex. Empty picks the first installed.
+    pub review_with: String,
 }
 
 impl Default for AgentsConfig {
     fn default() -> Self {
-        Self { auto_clean_max_tier: Tier::Cold, terminal_app: "Terminal".into(), default_launcher: None }
+        Self { auto_clean_max_tier: Tier::Cold, terminal_app: "Terminal".into(), default_launcher: None, review_when_low: false, review_with: String::new() }
     }
 }
 
@@ -431,6 +436,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ("safety.check_first", "Cleaned only when someone picks them: never by schedules, the guard, agent hooks, or agents without your approval. Same forms as safety.keep."),
     ("safety.disposable", "Not in use as soon as nothing is using it right now, no waiting for days. Never overrides data, kept items, protected projects or check-first rules. Same forms as safety.keep."),
     ("agents.auto_clean_max_tier", "Highest tier an agent may clean through MCP without asking (default cold)."),
+    ("agents.review_when_low", "When free space runs low, Poo.app asks a coding agent about check-first and unclassified items, once a day, read-only (default off). See `poo advice`."),
+    ("agents.review_with", "Agent for that review: claude | codex (default: the first installed)."),
     ("scan.pace", "relaxed | default | eager: scales every warm and idle window below, rules' own included (x2, x1, x0.5)."),
     ("scan.hot_minutes", "Used this many minutes ago or less counts as active now: no plan cleans it (default 60)."),
     ("scan.warm_days", "Unused this many days counts as unused (default 7, rules can override)."),

@@ -20,7 +20,7 @@ pub struct Brief {
 
 const RULES: &str = "Ground rules: don't delete or move anything yourself. Inspect with read-only commands (git status, git log, git branch -vv, gh pr list --head <branch>, ls, du). If cleaning is right, tell me what and why, then use `poo clean <id> --dry-run` and only after I agree `poo clean <id>`; poo re-checks every item and backs up what removal would lose. If the poo skill isn't loaded, run `poo --skill` first.";
 
-fn item_facts(i: &Item, cat: &Catalog) -> String {
+pub(crate) fn item_facts(i: &Item, cat: &Catalog) -> String {
     let rule = cat.rule(&i.rule);
     let mut s = String::new();
     s.push_str(&format!("- Path: {}\n", i.path));

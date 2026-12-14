@@ -128,6 +128,7 @@ poo procs                   idle build daemons, dev servers left running, runawa
 poo procs quit <pid> --started <t>  stop one, after the user said yes
 poo apps [--days 90]        apps not opened in a while, size + leftovers in ~/Library
 poo apps uninstall <app> --keep-data --yes  to the Trash, after the user said yes
+poo advice                  verdicts (safe/keep/unsure) a headless agent gave on unclear items
 ```
 
 MCP: `poo mcp` serves the same as tools (`overview`, `list_items`, `inspect`,

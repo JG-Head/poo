@@ -18,6 +18,7 @@ final class LowDiskGuard {
     func start() {
         guard task == nil, ProcessInfo.processInfo.environment["POO_NO_GUARD"] == nil else { return }
         task = Task { [weak self] in
+            await AgentReview.shared.load()
             while !Task.isCancelled {
                 await self?.tick()
                 try? await Task.sleep(for: .seconds(60))
@@ -56,6 +57,7 @@ final class LowDiskGuard {
         notifyIfLow(free: free, total: total)
         // Once loaded, config.toml changes keep the list current; an empty list stays empty.
         if !store.schedulesLoaded { await store.loadSchedules() }
+        AgentReview.shared.consider(free: free, total: total, store: store)
         guard let g = store.schedules.first(where: { $0.id == "guard" }), g.schedule.enabled,
               let below = g.schedule.when_free_below,
               let threshold = Self.parseThreshold(below, total: total) else {

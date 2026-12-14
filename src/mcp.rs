@@ -107,10 +107,14 @@ fn tools() -> Value {
     annotate(tools)
 }
 
-/// MCP tool annotations: what each tool may change. Everything stays on this Mac.
-fn annotate(mut tools: Value) -> Value {
-    for t in tools.as_array_mut().into_iter().flatten() {
-        let (title, read_only) = match t["name"].as_str().unwrap_or("") {
+/// `POO_MCP_READ_ONLY=1`: only tools that change nothing (`poo advice` runs agents this way).
+fn read_only_mode() -> bool {
+    std::env::var("POO_MCP_READ_ONLY").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// A tool's title and whether it changes nothing.
+fn meta(name: &str) -> (&'static str, bool) {
+        match name {
             "overview" => ("Disk overview", true),
             "list_items" => ("List items", true),
             "inspect" => ("Inspect an item", true),
@@ -127,8 +131,14 @@ fn annotate(mut tools: Value) -> Value {
             "configure" => ("Change configuration", false),
             "schedules" => ("Scheduled cleanups", false),
             "backups" => ("Backups", false),
-            _ => ("", true),
-        };
+            _ => ("", false),
+        }
+}
+
+/// MCP tool annotations: what each tool may change. Everything stays on this Mac.
+fn annotate(mut tools: Value) -> Value {
+    for t in tools.as_array_mut().into_iter().flatten() {
+        let (title, read_only) = meta(t["name"].as_str().unwrap_or(""));
         let mut a = json!({"title": title, "readOnlyHint": read_only, "openWorldHint": false});
         if !read_only {
             a["destructiveHint"] = json!(true);
@@ -694,7 +704,15 @@ pub fn serve() -> Result<()> {
                 })))
             }
             "ping" => Some(Ok(json!({}))),
-            "tools/list" => Some(Ok(json!({"tools": tools()}))),
+            "tools/list" => {
+                let mut list = tools();
+                if read_only_mode() {
+                    if let Some(a) = list.as_array_mut() {
+                        a.retain(|t| meta(t["name"].as_str().unwrap_or("")).1);
+                    }
+                }
+                Some(Ok(json!({"tools": list})))
+            }
             "tools/call" => {
                 let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -704,6 +722,7 @@ pub fn serve() -> Result<()> {
                     loaded_at = now_stamp;
                 }
                 let res = match ctx.as_mut() {
+                    _ if read_only_mode() && !meta(&name).1 => Err(anyhow!("`{}` changes things and this server is read-only", name)),
                     Some(c) => call(c, &name, &args),
                     None => Ctx::load().map(|_| Value::Null).map_err(|e| anyhow!("{:#}", e)),
                 };
@@ -736,4 +755,23 @@ pub fn serve() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read-only mode trusts `meta`: every tool must be listed there, and the ones that
+    /// change things must say so.
+    #[test]
+    fn every_tool_declares_what_it_changes() {
+        for t in tools().as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            assert!(!meta(name).0.is_empty(), "tool `{}` has no entry in meta()", name);
+        }
+        for writer in ["clean", "configure", "schedules", "backups"] {
+            assert!(!meta(writer).1, "`{}` must not count as read-only", writer);
+        }
+        assert!(!meta("something_new").1);
+    }
 }

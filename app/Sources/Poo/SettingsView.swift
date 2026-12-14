@@ -483,6 +483,7 @@ struct AgentSettings: View {
                 Button(String(localized: "Install for All Agents")) { Task { await store.configure(["integration", "install", "all"], failure: String(localized: "Couldn't install it")) } }
             }
             HooksSection()
+            AgentReviewSection()
             Section("Let your agent configure Poo") {
                 Text(Self.setupPrompt).textStyle(.callout).textSelection(.enabled)
                 Button(copied ? "Copied" : "Copy Prompt") {

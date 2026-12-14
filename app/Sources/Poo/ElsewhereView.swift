@@ -106,7 +106,10 @@ struct ElsewhereRow: View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(title).lineLimit(1)
+                    if let path { AgentVerdictMark(path: path) }
+                }
                 Text(detail).textStyle(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
