@@ -39,7 +39,7 @@ nav a:hover { color: #b84d22 }
 .intro-copy { max-width: 680px; margin-inline: auto }
 .intro-copy, .actions { cursor: auto }
 h1, h2 { margin: 0; font-weight: inherit; letter-spacing: -.015em; line-height: 1.05 }
-h1 { font-weight: 500; position: relative; display: inline-block; font-size: clamp(30px, 4.1vw, 44px) }
+h1 { font-weight: 500; position: relative; display: inline-block; font-size: clamp(28px, 3.75vw, 40px) }
 h1 b { display: inline-block; font-weight: inherit; white-space: nowrap }
 .summary {
   margin: 18px auto 0;
@@ -539,7 +539,7 @@ footer .scatter {
   nav { gap: 16px; font-size: 13px }
   .github svg { width: 16px }
   .brand img { width: 36px; height: 36px }
-  h1 { font-size: clamp(20px, 6vw, 30px); text-wrap: balance }
+  h1 { font-size: clamp(19px, 5.5vw, 28px); text-wrap: balance }
   .summary { font-size: 18px; max-width: 500px }
   .actions { gap: 9px; margin-top: 20px }
   .primary, .secondary { --padding: 10px; font-size: 14px; height: 45px; --gap: 6px }
