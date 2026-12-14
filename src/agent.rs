@@ -119,14 +119,24 @@ fn specs() -> Vec<Spec> {
     ]
 }
 
+/// A `poo` entry under the servers key itself: "poo" anywhere else in the file (a project
+/// folder, a tool name) is not a registration.
 fn mcp_registered(spec: &Spec) -> bool {
+    let json_has = |path: &Path, key: &str| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .is_some_and(|v| v.get(key).and_then(|m| m.as_object()).is_some_and(|m| m.contains_key("poo")))
+    };
     match &spec.mcp {
-        McpKind::ClaudeCli => {
-            let f = home().join(".claude.json");
-            std::fs::read_to_string(f).map(|t| t.contains("\"poo\"")).unwrap_or(false)
-        }
-        McpKind::CodexToml(p) => std::fs::read_to_string(p).map(|t| t.contains("[mcp_servers.poo]")).unwrap_or(false),
-        McpKind::JsonServers(p) | McpKind::OpenCode(p) => std::fs::read_to_string(p).map(|t| t.contains("\"poo\"")).unwrap_or(false),
+        McpKind::ClaudeCli => json_has(&home().join(".claude.json"), "mcpServers"),
+        // A config this toml parser cannot read still counts by the table header poo writes.
+        McpKind::CodexToml(p) => std::fs::read_to_string(p).is_ok_and(|t| match t.parse::<toml::Table>() {
+            Ok(table) => table.get("mcp_servers").and_then(|v| v.as_table()).is_some_and(|m| m.contains_key("poo")),
+            Err(_) => t.contains("[mcp_servers.poo]"),
+        }),
+        McpKind::JsonServers(p) => json_has(p, "mcpServers"),
+        McpKind::OpenCode(p) => json_has(p, "mcp"),
         McpKind::None => false,
     }
 }

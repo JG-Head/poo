@@ -64,3 +64,20 @@ fn a_failed_install_says_why() {
     assert!(err.contains("1 of the installs failed (claude: failed: claude mcp add failed: MCP server poo already exists)"), "{}", err);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Registered means a `poo` entry under `mcpServers`, not the word anywhere in ~/.claude.json
+/// (a project folder named poo, a tool name).
+#[test]
+fn registration_is_read_from_the_servers_key() {
+    let (home, _) = home_with_claude("status", "exit 0");
+    let registered = |json: &str| {
+        std::fs::write(home.join(".claude.json"), json).unwrap();
+        let out = poo(&home, &["integration", "status", "--json"]);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stdout)));
+        let list = v.as_array().cloned().or_else(|| v.get("targets").and_then(|t| t.as_array()).cloned()).expect("targets");
+        list.iter().find(|t| t["id"] == "claude").unwrap()["mcp_registered"].as_bool().unwrap()
+    };
+    assert!(!registered(r#"{"projects":{"/x/poo":{"allowedTools":["poo"]}},"tip":"\"poo\""}"#));
+    assert!(registered(r#"{"mcpServers":{"poo":{"command":"poo","args":["mcp"]}}}"#));
+    let _ = std::fs::remove_dir_all(&home);
+}
