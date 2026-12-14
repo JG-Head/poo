@@ -74,6 +74,8 @@ fn a_failed_git_removal_keeps_the_config_backup() {
     let saved = backup.as_ref().and_then(|b| b.path.clone()).map(PathBuf::from);
     let kept = saved.as_ref().is_some_and(|p| std::fs::read_to_string(p.join(".env")).is_ok_and(|s| s == "SECRET=1\n"));
     assert!(kept, ".env backup was dropped after git removed part of the worktree (.env still there: {}): {:?}", wt.join(".env").exists(), r);
+    let mode = std::fs::metadata(poo::backup::dir()).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "the backups folder holding .env copies is readable by others: {:o}", mode);
     let id = backup.unwrap().id;
     assert!(r.reason.as_deref().unwrap_or_default().contains(&format!("backup {}", id)), "error does not say where the backup is: {:?}", r.reason);
     let _ = std::fs::remove_dir_all(&base);
