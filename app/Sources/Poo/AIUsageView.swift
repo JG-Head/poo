@@ -102,6 +102,7 @@ struct AIAccountRow: View {
                         .imageScale(.small).help(i)
                 }
                 Text(verbatim: subtitle).textStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .truncationMode(.middle).help(subtitle)
                 Spacer(minLength: 0)
             }
             if let e = account.error, account.windows.isEmpty {
@@ -124,7 +125,7 @@ struct AIAccountRow: View {
 
     /// Plan or account, then reset credits when there are any.
     private var subtitle: String {
-        var parts = [account.account ?? account.plan ?? ""].filter { !$0.isEmpty }
+        var parts = [account.plan, account.account].compactMap { $0 }.filter { !$0.isEmpty }
         if let n = account.resetCredits, n > 0 { parts.append(String(localized: "\(n) reset credits")) }
         return parts.joined(separator: " · ")
     }

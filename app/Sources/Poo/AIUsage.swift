@@ -76,6 +76,39 @@ struct AIUsageReport: Decodable {
     struct ResetCredits: Decodable { var available: Int?; var nextExpiresAt: Date? }
 }
 
+/// `codexbar usage --provider X --all-accounts --format json`: one entry per signed-in account.
+/// The dashboard only reports the account CodexBar has active, so this is how every Codex
+/// (or Claude token) account gets its own row.
+struct AIAccountReport: Decodable {
+    var account: String?
+    var usage: Usage?
+    var rateWindowLabels: [String: String]?
+    var resetCredits: AIUsageReport.ResetCredits?
+    var error: AIError?
+
+    struct Usage: Decodable {
+        var accountEmail: String?
+        var loginMethod: String?
+        var primary: Window?
+        var secondary: Window?
+        var tertiary: Window?
+    }
+    struct Window: Decodable { var usedPercent: Double?; var windowMinutes: Int?; var resetsAt: Date? }
+
+    var name: String? { account ?? usage?.accountEmail }
+
+    var windows: [AIWindowUsage] {
+        [("primary", usage?.primary), ("secondary", usage?.secondary), ("tertiary", usage?.tertiary)].compactMap { slot, w in
+            guard let w, let used = w.usedPercent else { return nil }
+            let minutes = w.windowMinutes ?? 0
+            let kind = minutes == 300 ? "session" : minutes == 10_080 ? "weekly" : slot
+            let label = rateWindowLabels?[slot] ?? (kind == "session" ? "Session" : kind == "weekly" ? "Weekly" : slot)
+            return AIWindowUsage(id: kind, label: label, usedPercent: min(max(used, 0), 100), resetAt: w.resetsAt,
+                                 period: minutes > 0 ? TimeInterval(minutes * 60) : AIAlertEngine.period(kind: kind, label: label))
+        }
+    }
+}
+
 // MARK: - What the panel shows
 
 struct AIWindowUsage: Identifiable, Equatable {
@@ -148,6 +181,9 @@ final class AIUsageMonitor {
     private var costs: [String: AICostReport] = [:]
     private var credits: [String: AIUsageReport.ResetCredits] = [:]
     private var dashboard: AIDashboard?
+    private var perAccount: [String: [AIAccountReport]] = [:]
+    /// Providers whose extra accounts CodexBar only reports through `usage --all-accounts`.
+    private static let multiAccountProviders = ["codex", "claude"]
 
     /// Quotas every 5 minutes; tokens and reset credits, which cost more to read, every 30.
     private static let interval: Duration = .seconds(300)
@@ -199,13 +235,23 @@ final class AIUsageMonitor {
             }
         }
         guard let dashboard else { return }
-        accounts = Self.accounts(dashboard, costs: costs, credits: credits)
+        let enabledIDs = Set(dashboard.providers.filter { $0.enabled ?? true }.map(\.id))
+        for id in Self.multiAccountProviders {
+            guard enabledIDs.contains(id),
+                  let d = try? await CodexBarCLI.run(bin, ["usage", "--provider", id, "--all-accounts", "--format", "json"]),
+                  let reports = try? CodexBarCLI.decoder.decode([AIAccountReport].self, from: d)
+            else { perAccount[id] = nil; continue }
+            let named = reports.filter { $0.name != nil }
+            perAccount[id] = named.count > 1 ? named : nil
+        }
+        accounts = Self.accounts(dashboard, costs: costs, credits: credits, perAccount: perAccount)
         updatedAt = Date()
         AIUsageAlerter.shared.observe(accounts)
     }
 
     /// Providers become rows: one per account when CodexBar lists several, else one.
-    static func accounts(_ d: AIDashboard, costs: [String: AICostReport], credits: [String: AIUsageReport.ResetCredits]) -> [AIAccountUsage] {
+    static func accounts(_ d: AIDashboard, costs: [String: AICostReport], credits: [String: AIUsageReport.ResetCredits],
+                         perAccount: [String: [AIAccountReport]] = [:]) -> [AIAccountUsage] {
         let today = Self.dayFormatter.string(from: Date())
         var out: [AIAccountUsage] = []
         let providers = d.providers.filter { $0.enabled ?? true }
@@ -228,7 +274,23 @@ final class AIUsageMonitor {
                 tokensToday: cost?.totals == nil ? nil : cost?.daily?.first { $0.date == today }?.totalTokens ?? 0,
                 tokens30d: cost?.totals?.totalTokens, cost30d: cost?.totals?.totalCost,
                 resetCredits: rc?.available, creditsExpire: rc?.nextExpiresAt)
-            if let accts = p.accounts, accts.count > 1 {
+            if let reports = perAccount[p.id] {
+                let active = p.identity?.accountEmail
+                for r in reports {
+                    var row = base
+                    let name = r.name ?? "?"
+                    row.id = "\(p.id)/\(name)"
+                    row.account = name
+                    row.plan = r.usage?.loginMethod.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? base.plan
+                    row.windows = r.windows
+                    row.error = r.error?.message
+                    row.resetCredits = r.resetCredits?.available
+                    row.creditsExpire = r.resetCredits?.nextExpiresAt
+                    // Local token history belongs to the account CodexBar has active.
+                    if name != active { row.tokensToday = nil; row.tokens30d = nil; row.cost30d = nil }
+                    out.append(row)
+                }
+            } else if let accts = p.accounts, accts.count > 1 {
                 for a in accts {
                     var row = base
                     row.id = "\(p.id)/\(a.id)"
