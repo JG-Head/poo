@@ -145,7 +145,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   font-size: 14px; font-weight: 600; pointer-events: none;
 }
 
-.bench { position: relative; margin: clamp(12px, 2.2vh, 24px) auto 0; width: min(100%, 910px); isolation: isolate }
+.bench { position: relative; margin: calc(clamp(12px, 2.2vh, 24px) + 10px) auto 0; width: min(100%, 910px); isolation: isolate }
 .bench::before {
   content: ""; position: absolute; z-index: -1; inset: -2% -15% -12%; pointer-events: none;
   background: radial-gradient(#dccec1 1px, transparent 1.2px) center / 18px 18px;
@@ -265,7 +265,7 @@ a { cursor: pointer }
 .target:disabled svg, .target:disabled .eyes { animation-play-state: paused }
 .readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
-#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 72px }
+#how { display: grid; grid-template-columns: .9fr 1.1fr; gap: 6%; align-items: center; padding-top: 82px }
 h2 { font-size: 44px }
 .story { color: #584940; letter-spacing: -.012em; line-height: 1.6 }
 .story code { font-size: .95em }
@@ -282,7 +282,7 @@ h2 { font-size: 44px }
 .panel, .try { z-index: 1 }
 /* Keep the link row independent of the illustrated cleanup layer. */
 footer {
-  position: relative; isolation: isolate; height: 218px; padding: 70px 0 0; align-items: flex-start;
+  position: relative; isolation: isolate; height: 218px; margin-top: 10px; padding: 70px 0 0; align-items: flex-start;
   gap: 22px; font-size: 14px; color: #78695e;
 }
 @media (min-width: 941px) and (max-width: 1379px) {
@@ -339,7 +339,7 @@ footer .scatter {
 
 @media (max-width: 940px) {
   .shell { padding: 0 24px }
-  #how { display: block; max-width: 620px; margin: auto; padding-top: 60px }
+  #how { display: block; max-width: 620px; margin: auto; padding-top: 70px }
   .product { margin-top: 32px }
   .guide { transform: rotate(-5deg) translateY(-5px) }
 }
