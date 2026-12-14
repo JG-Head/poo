@@ -203,9 +203,6 @@
     if (audio.getAttribute("aria-pressed") === "false" || !window.AudioContext) return;
     if (!context) {
       context = new AudioContext();
-      context.addEventListener("statechange", () => {
-        if (context.state === "running" && pendingPop && inView && !document.hidden) armPop(120);
-      });
       output = context.createGain();
       output.connect(context.destination);
     }
@@ -320,7 +317,7 @@
   }
 
   // Keep the cap down long enough to see even on a quick tap.
-  for (const control of document.querySelectorAll("a, button:not(.founder)")) {
+  for (const control of document.querySelectorAll("a, button")) {
     let timer;
     function press() {
       clickSound();
@@ -370,66 +367,12 @@
   }, {threshold: .4});
   reveal.observe(document.querySelector(".product"));
 
-  const heading = document.querySelector(".story-heading");
-  const founder = heading.querySelector(".founder");
-  const squishFile = fetch("audio/squish.wav")
-    .then(response => response.ok ? response.arrayBuffer() : null)
-    .catch(() => null);
-  let squish, popTimer, pendingPop = false, inView = false;
-
-  function armPop(delay) {
-    pendingPop = false;
-    clearTimeout(popTimer);
-    heading.classList.remove("popped");
-    const ctx = soundContext();
-    if (ctx) squish ??= squishFile.then(bytes => bytes && ctx.decodeAudioData(bytes)).catch(() => null);
-    popTimer = setTimeout(() => {
-      heading.classList.add("popped");
-      if (reduced.matches) hatSound();
-      else popTimer = setTimeout(hatSound, 270);
-    }, delay);
-  }
-
-  async function hatSound() {
-    const ctx = soundContext();
-    if (!ctx) return;
-    const buffer = await squish;
-    if (!buffer || !inView || document.hidden || !heading.classList.contains("popped") ||
-        audio.getAttribute("aria-pressed") === "false") return;
-    if (ctx.state !== "running") {
-      pendingPop = true;
-      return;
-    }
-    const source = ctx.createBufferSource();
-    const volume = ctx.createGain();
-    volume.gain.value = .725;
-    source.buffer = buffer;
-    source.connect(volume).connect(output);
-    source.start();
-  }
-
-  // Scroll alone may leave audio suspended. Replay the whole pop in sync
-  // when audio becomes available, only while Mo is still on screen.
   function unlockSound() {
     if (context?.state !== "running") soundContext();
   }
   for (const event of ["pointerdown", "touchend", "keydown", "click"]) {
     window.addEventListener(event, unlockSound, { passive: true, capture: true });
   }
-  founder.onclick = () => armPop(120);
-  const storyReveal = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      inView = entry.isIntersecting;
-      if (inView) armPop(1000);
-      else {
-        pendingPop = false;
-        clearTimeout(popTimer);
-        heading.classList.remove("popped");
-      }
-    }
-  });
-  storyReveal.observe(heading);
-
   const scale = [392, 440, 494, 523, 587, 659, 784];
   document.querySelector("#clean").addEventListener("cleanstep", e => {
     if (e.detail === scale.length) [523, 659, 784, 1047].forEach((hz, i) => bell(hz, i * .075));
@@ -442,7 +385,7 @@
     audio.title = enabled ? "Mute sound effects" : "Enable sound effects";
     if (output) output.gain.setTargetAtTime(enabled ? 1 : 0, context.currentTime, .008);
     if (enabled) note(430, 800);
-    else { pendingPop = false; choir.pause(); song.pause(); }
+    else { choir.pause(); song.pause(); }
   };
 
   // An angel keeps the original silhouette. The brown target can then

@@ -13,7 +13,7 @@ body {
   color: #34241e;
   position: relative;
   isolation: isolate;
-  background: #fffcf6;
+  background: #fffdf9;
   font: 16px/1.5 Allo, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -387,63 +387,6 @@ h2 { font-size: 28px }
   font-size: 19px;
   letter-spacing: -.012em;
   line-height: 1.5;
-}
-.story-heading { display: flex; align-items: center; gap: 10px }
-.founder { border-radius: 50%; order: -1; position: relative; width: 33px; flex: none }
-.founder img { display: block; width: 100%; height: auto; border-radius: 50% }
-.founder svg {
-  position: absolute;
-  width: 54%;
-  top: -36%;
-  left: 18%;
-  transform: rotate(-9deg);
-  color: #281622;
-  filter: drop-shadow(0 1px 1px #28162242);
-}
-.popped .founder svg { opacity: 0; pointer-events: none }
-@media (prefers-reduced-motion: no-preference) {
-  .popped .founder svg {
-    transform-origin: 50% 84%;
-    animation: hat-pop .32s ease-in;
-  }
-  .popped .founder::before,
-  .popped .founder::after {
-    content: "";
-    position: absolute;
-    left: 43%;
-    top: -36%;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 1;
-  }
-  .popped .founder::before {
-    box-shadow: -8px 0 #df9353, -6px -7px #ffce87, 1px -10px #ae5e32,
-      8px -6px #e59852, 10px 1px #b96636, 7px 6px #ffbe73, -7px 6px #c4723e;
-    animation: crumbs .44s .27s ease-out both;
-  }
-  .popped .founder::after {
-    box-shadow: 0 0 0 7px #ffe6b9, -7px 1px 0 3px #f8cc9c, 5px -5px 0 4px #ffe6b9,
-      -4px -6px 0 4px #ffdaac, 8px 2px 0 3px #f8cc9c;
-    animation: puff .26s .27s ease-out both;
-  }
-}
-@keyframes hat-pop {
-  0% { transform: rotate(-9deg); opacity: 1 }
-  32% { transform: rotate(-9deg) scale(1.18,.85) }
-  88% { transform: rotate(-9deg) scale(1.7); opacity: 1 }
-  100% { transform: rotate(-9deg) scale(1.8); opacity: 0 }
-}
-@keyframes crumbs {
-  0% { transform: scale(.6); opacity: 0 }
-  24% { opacity: 1 }
-  100% { transform: scale(2.55); opacity: 0 }
-}
-@keyframes puff {
-  0% { transform: scale(.5); opacity: 0 }
-  22% { opacity: 1 }
-  100% { transform: scale(1.75); opacity: 0 }
 }
 .story p { position: relative; margin: 24px 0 0; padding-left: var(--margin); text-wrap: pretty }
 .story .underlined {
