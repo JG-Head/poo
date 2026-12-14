@@ -83,9 +83,28 @@
 </style>
 </head>
 <body>
-  <div class="inferno" aria-hidden="true"><i></i><i></i></div>
+  <div class="chorus" aria-hidden="true"></div>
+  <div class="shower" aria-hidden="true"></div>
+  <div class="inferno" aria-hidden="true"></div>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
+      <symbol id="singer" viewBox="0 0 86 86" overflow="visible">
+        <g stroke="#37251e" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="none" d="M19 51Q6 51 5 37M67 51Q80 51 81 37M33 66L26 76H22M53 66L60 76H64"/>
+          <rect x="12" y="45" width="62" height="22" rx="9" fill="var(--shell)"/>
+          <path fill="#fff9ed" d="M12 49 17 23Q18 15 26 15H60Q68 15 69 23L74 49Q75 57 66 57H20Q11 57 12 49Z"/>
+          <path fill="none" d="M26 39Q31 27 36 39M50 39Q55 27 60 39M21 62H36"/>
+          <circle cx="62" cy="62" r="1.5" fill="#75ed76" stroke-width="1.5"/>
+        </g>
+        <g fill="#ffad9a"><ellipse cx="25" cy="46" rx="5" ry="3"/><ellipse cx="61" cy="46" rx="5" ry="3"/></g>
+        <g class="la"><path d="M35 43H51Q43 64 35 43" fill="#382332"/><path d="M39 50Q43 46 47 50Q43 56 39 50" fill="#ff7b98"/></g>
+        <path class="tune" fill="var(--shell)" stroke="#432927" stroke-width="1.5" d="M63 7Q53 3 53 10T67 10V-1L75 2V-4L63-8Z"/>
+      </symbol>
+      <filter id="sag" x="-10%" y="-35%" width="120%" height="175%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".015 .001" numOctaves="2" seed="11" result="ripples"/>
+        <feColorMatrix in="ripples" values="0 0 0 0 .5  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="vertical"/>
+        <feDisplacementMap in="SourceGraphic" in2="vertical" scale="105" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
       <linearGradient id="chocolate" x2="0" y2="1">
         <stop stop-color="#d48342"/><stop offset="1" stop-color="#864024"/>
       </linearGradient>
@@ -259,6 +278,19 @@
                 <path stroke="#bc7021" stroke-width="3" d="M2 20L-3 17M6 10L2 4M70 20L75 17M66 10L70 4"/>
               </g>
             </g>
+            <g class="breath">
+              <ellipse cx="36" cy="37" rx="7.5" ry="6" fill="#4a1325" stroke="#401a17" stroke-width="2"/>
+              <path fill="#ff8193" d="M31 39Q36 35 41 39Q36 45 31 39"/>
+              <g class="jet" stroke-linejoin="round">
+                <path fill="#ff6121" stroke="#a8341b" stroke-width="1.5" d="M33 38C34 60 11 64 16 83Q7 76 10 65C-11 85 6 95-15 116Q-16 95-26 92C-23 115-50 132-19 153Q-26 142-15 132C-14 155 16 153-1 177Q33 169 31 143Q55 156 43 186C81 168 62 153 79 133Q96 142 88 159C122 139 87 105 97 95Q78 101 82 119C66 105 87 100 60 69Q64 88 55 90C60 67 37 56 39 38Z"/>
+                <path fill="#ffba1f" d="M34 39C33 82 11 82 20 117Q5 110 6 96C-2 104 7 117-16 131Q-6 131 4 120Q3 141 20 150Q15 138 30 124Q51 137 50 158C74 136 56 124 79 130Q62 111 61 94Q60 111 49 111C60 92 36 65 38 39Z"/>
+                <path fill="#fff8b4" d="M35 38Q38 64 24 93Q19 111 9 122Q26 122 34 102Q49 149 59 127Q44 110 48 90Q36 69 37 38Z"/>
+                <path fill="#ffda42" stroke="#ff6635" d="M78 69Q91 74 88 84Q76 83 78 69M-10 69Q-4 83-15 88Q-22 80-10 69M18 161Q31 175 18 183Q9 177 18 161"/>
+              </g>
+              <g class="gust" fill="none" stroke="#fff7da" stroke-width="2" stroke-linecap="round">
+                <path d="M30 41Q8 66 2 51Q1 45 9 46M41 43Q54 61 67 52Q73 47 65 45M35 46V65"/>
+              </g>
+            </g>
           </svg>
         </button>
         <div class="meter" role="progressbar" aria-label="Disk cleanup" aria-valuemin="0" aria-valuenow="0" aria-valuemax="9"></div>
@@ -272,9 +304,10 @@
     </div>
     <div class="machine cleanup-zone" aria-describedby="guide" role="group" aria-label="Clean the inside of the MacBook">
       <img class="mac" src="images/mac.webp" width="1705" height="923" draggable="false" alt="Inside a MacBook with twin fans, copper heat pipes, a processor, SSD and four battery cells">
-      <svg class="impact" viewBox="0 0 180 140" aria-hidden="true">
-        <path fill="#ffdd74" stroke="#713920" stroke-width="3" stroke-linejoin="round" d="M90 50L113 17 108 52 151 42 116 72 144 103 100 91 82 123 74 92 28 107 62 72 28 37 74 52 73 21Z"/>
-        <path fill="none" stroke="#24191e" stroke-width="4" stroke-linejoin="round" d="M3 12L45 45 39 57 90 70 127 38 144 41 174 12M90 70L103 99 99 110 116 138M90 70L66 93 54 88 22 124M90 70L77 42 87 33 80 2M90 70L129 77 135 89 178 96M39 57L22 67M127 38L123 17M66 93L72 116"/>
+      <svg class="ooze" aria-hidden="true" viewBox="0 0 900 160" preserveAspectRatio="none">
+        <linearGradient id="molten" x2="0" y2="1"><stop stop-color="#ffda45"/><stop offset=".42" stop-color="#ff8837"/><stop offset="1" stop-color="#be4825"/></linearGradient>
+        <path fill="url(#molten)" stroke="#693020" stroke-width="4" d="M4 5 Q125 25 243 6T469 10T710 6T896 8Q899 43 873 41C826 34 870 126 826 126S817 48 776 42C740 37 770 79 742 79S746 41 716 41C658 43 706 144 665 144S676 31 613 34Q534 70 494 43C456 36 478 114 443 114S432 52 409 49C376 39 402 85 371 85S370 31 336 36C288 41 338 151 285 151S299 42 220 40Q158 62 139 41C113 30 146 114 103 114S105 31 66 42Q5 58 4 5Z"/>
+        <path fill="none" stroke="#fff39a" stroke-linecap="round" stroke-width="8" d="M92 68L94 95M271 97Q267 128 278 132M654 103V123M430 72L431 93M814 83V99"/>
       </svg>
       <div class="fan left"></div><div class="fan right"></div>
       <div class="mess"></div>

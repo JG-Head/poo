@@ -195,11 +195,61 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   .inflating .disk { transform: scale(var(--size)) }
   .inflating .casing { d: path("M4 35 4 21Q4 -2 24 -2H48Q68 -2 68 21L68 35Q68 48 53 48H19Q4 48 4 35Z") }
 }
-.impact {
-  pointer-events: none; position: absolute; left: 50%; top: 31%; width: 23%;
-  translate: -50% -50%; opacity: 0; filter: drop-shadow(1px 2px 0 #fff6d8);
+.breath { display: none; pointer-events: none }
+.breathing .breath { display: block }
+.breathing .disk {
+  pointer-events: auto; transform: translate(var(--dx), var(--dy)) scale(var(--swell));
+  transition: transform .48s ease-in-out;
 }
-/* Two rows of fire rise from the viewport, independent of the scroll position. */
+.breathing .disk .casing { transform-origin: center; animation: inhale 1.7s ease-in-out infinite }
+.breathing .jet, .breathing .gust {
+  transform-origin: 36px 38px; animation: exhale 1.7s ease-in-out infinite;
+}
+.breathing .gust { animation-name: gust }
+@keyframes inhale { 17% { transform: scale(1.08) } 39% { transform: scale(1,.96) } }
+@keyframes gust {
+  0%, 14% { opacity: 0; transform: rotate(var(--aim)) scale(.25) }
+  24% { opacity: 1 }
+  43%, 100% { opacity: 0; transform: rotate(var(--aim)) scale(1.65) }
+}
+@keyframes exhale {
+  0%, 25%, 100% { transform: rotate(var(--aim)) scale(0) }
+  40% { transform: rotate(calc(var(--aim) + 4deg)) scale(.58,var(--reach)) }
+  55% { transform: rotate(calc(var(--aim) - 12deg)) scale(.73,calc(var(--reach) * 1.1)) }
+  73% { transform: rotate(calc(var(--aim) + 10deg)) scale(.62,var(--reach)) }
+  86% { transform: scale(.7,calc(var(--reach) * .9)) }
+}
+.ooze {
+  position: absolute; width: 99%; left: .5%; top: 92%; height: 34%; pointer-events: none;
+  transform-origin: center top; transform: scaleY(0); transition: transform .35s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .machine { transform-origin: center 80%; transition: transform .8s ease-out }
+  .machine.melting {
+    transform: scale(1.035,.73); filter: url(#sag) sepia(.34) saturate(1.5);
+    transition: transform 2.6s ease-in-out;
+  }
+  .melting .ooze { transform: scaleY(1.28); transition: transform 2.6s ease-in-out }
+}
+.chorus { position: fixed; inset: 0; overflow: hidden; z-index: 12; pointer-events: none }
+.chorus span { position: absolute }
+.chorus svg { overflow: visible; display: block; width: 100%; animation: dance .47s ease-in-out var(--beat) infinite alternate }
+.la { transform-origin: 43px 43px; animation: sing .235s ease-out infinite }
+.tune { animation: music .94s ease-out infinite }
+@keyframes dance {
+  0% { transform: rotate(-13deg) }
+  50% { transform: translateY(-24%) }
+  100% { transform: rotate(13deg) }
+}
+@keyframes sing { 0%,100% { transform: scaleY(.35) } 35% { transform: scaleY(1.1) } }
+@keyframes music {
+  0% { transform: translate(-6px,6px); opacity: 0 }
+  25% { opacity: 1 }
+  100% { transform: translate(10px,-14px); opacity: 0 }
+}
+.shower { position: fixed; inset: 0; overflow: hidden; z-index: 9; pointer-events: none }
+.shower .gift { left: -13px; top: -13px; filter: none }
+/* The heat tint covers the page. Flame patches only appear where the disk aims. */
 .inferno {
   position: fixed; inset: 0; z-index: 10; overflow: hidden; pointer-events: none;
   background: radial-gradient(ellipse at center, #ff230922 5%, #ef170598 67%, #aa0807ec);
@@ -207,38 +257,11 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 }
 .inferno.burning { visibility: visible; opacity: calc(.15 + .85 * var(--heat)); transition-duration: .45s }
 .inferno i {
-  position: absolute; inset: auto -8% 0; height: 30%; transform-origin: bottom;
-  transform: translateY(100%); transition: transform 1.15s ease-in;
-}
-.inferno.burning i { transform: translateY(calc(100% - var(--heat) * 100%)); transition: transform .57s ease-out }
-.inferno i::before {
-  content: ""; position: absolute; inset: 0;
-  background: url(images/flames.svg) repeat-x bottom / clamp(250px, 43vw, 680px) 100%;
-  transform-origin: bottom;
-}
-.inferno i:first-child { height: 48%; opacity: .68; left: -24% }
-.inferno.burning i::before { animation: blaze .72s infinite alternate ease-in-out }
-.inferno.burning i:first-child::before { animation: blaze .51s infinite alternate-reverse ease-in-out }
-.inferno::before, .inferno::after {
-  content: ""; position: absolute; width: 120vh; height: 18vw;
-  top: calc(50% - 9vw); left: calc(9vw - 60vh); clip-path: inset(2px 0 0);
-  background: url(images/flames.svg) repeat-x bottom / 54vh 100%;
-  transform: rotate(90deg) translateY(100%); transition: transform 1.15s ease-in;
-}
-.inferno::after {
-  left: auto; right: calc(9vw - 60vh);
-  transform: rotate(-90deg) translateY(100%);
-}
-.inferno.burning::before, .inferno.burning::after {
-  --rise: clamp(0%, calc(165% - var(--heat) * 165%), 100%);
-  transition: transform .57s ease-out;
-}
-.inferno.burning::before { transform: rotate(90deg) translateY(var(--rise)) }
-.inferno.burning::after { transform: rotate(-90deg) translateY(var(--rise)) }
-.inferno.peak i:last-child { animation: flare 1.15s ease-out }
-@keyframes flare {
-  0%, 100% { scale: 1 }
-  23% { scale: 1 1.5 }
+  position: absolute; width: clamp(100px,19vw,260px); aspect-ratio: 1.55;
+  translate: -50% -78%; border-radius: 49% 51% 52% 48% / 0 0 17% 17%;
+  background: url(images/flames.svg) center bottom / 154% 100%;
+  transform-origin: bottom; animation: blaze .46s infinite alternate ease-in-out;
+  filter: drop-shadow(0 0 12px #ff541e);
 }
 @keyframes blaze {
   from { transform: scaleY(.76) skew(-6deg) }
@@ -249,7 +272,6 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   top: calc(50% - 13px); left: calc(50% - 13px);
   filter: drop-shadow(0 2px 0 #48240c33);
 }
-.machine .gift { top: calc(31% - 13px) }
 .disk { width: 61px; overflow: visible }
 .disk-eyes { transform-origin: 50% 42%; animation: blink 5s infinite }
 .disk-gaze { transition: transform .085s linear }
