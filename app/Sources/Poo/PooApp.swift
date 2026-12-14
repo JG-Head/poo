@@ -414,14 +414,15 @@ struct MenuBarLabel: View {
         let cfg = store.menubar
         let warn = store.menubarWarns
         let text = store.report.map { cfg.text(for: $0) } ?? ""
-        HStack(spacing: 3) {
-            if cfg.shows(.icon) || text.isEmpty {
-                Image(systemName: store.busy ? "wind" : warn ? "exclamationmark.triangle.fill" : "internaldrive")
-            }
-            if !text.isEmpty {
-                Text(text)
-                    .monospacedDigit()
-                    .foregroundStyle(warn ? Color.orange : Color.primary)
+        let symbol = store.busy ? "wind" : warn ? "exclamationmark.triangle.fill" : "internaldrive"
+        Group {
+            // The status item lays out a separate image and title with its own wide gap, so icon
+            // and text are drawn as one image: a template that follows the menu bar's colour, or
+            // all orange when low on space.
+            if !text.isEmpty, let image = Self.render(symbol: cfg.shows(.icon) ? symbol : nil, text: text, warn: warn) {
+                Image(nsImage: image).renderingMode(warn ? .original : .template)
+            } else {
+                Image(systemName: symbol)
             }
         }
         .accessibilityLabel(store.report.map { "Poo, \(Fmt.bytes($0.disk.free)) free" } ?? "Poo")
@@ -434,5 +435,22 @@ struct MenuBarLabel: View {
                 openSettings()
             }
         }
+    }
+
+    @MainActor
+    static func render(symbol: String?, text: String, warn: Bool) -> NSImage? {
+        let font = NSFont.menuBarFont(ofSize: 0)
+        let label = HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol) }
+            Text(verbatim: text).monospacedDigit()
+        }
+        .font(Font(font))
+        .foregroundStyle(warn ? Color.orange : Color.black)
+        .fixedSize()
+        let renderer = ImageRenderer(content: label)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = !warn
+        return image
     }
 }
