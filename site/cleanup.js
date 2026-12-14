@@ -280,6 +280,14 @@
     tone.connect(volume).connect(output);
     tone.start(at);
     tone.stop(at + duration);
+    return () => {
+      // Also silence tones scheduled for a future start.
+      const now = ctx.currentTime;
+      if (now >= at + duration) return;
+      volume.gain.cancelScheduledValues(now);
+      volume.gain.setTargetAtTime(0, now, .004);
+      tone.stop(now + .02);
+    };
   }
   // Two short, distinct contact sounds, cached for every subsequent tap.
   const clicks = new Map();
@@ -524,17 +532,25 @@
   }
 
   const cherub = document.querySelector(".cherub");
-  let kissTimer;
-  document.querySelector(".cli").addEventListener("copied", () => {
-    clearTimeout(kissTimer);
-    cherub.hidden = false;
+  const kissSounds = [];
+  function hideCherub() {
+    cherub.hidden = true;
+    cherub.getAnimations().forEach(animation => animation.cancel());
     cherub.querySelectorAll(".gift").forEach(heart => heart.remove());
+    for (const stop of kissSounds.splice(0)) stop();
+  }
+  const cli = document.querySelector(".cli");
+  cli.addEventListener("dismissed", hideCherub);
+  cli.addEventListener("copied", () => {
+    hideCherub();
+    cherub.hidden = false;
     if (!reduced.matches) {
       cherub.animate([{opacity: 0, transform: "translateY(25px)"}, {opacity: 1, offset: .12}, {opacity: 1, offset: .87},
         {opacity: 0, transform: "translateY(-12px)"}], {duration: 2650, fill: "backwards"});
     }
     [0, 1, 2].forEach(i => {
       const heart = makeGift(cherub, "heart");
+      const delay = 290 + i*515;
       const dx = (i+1)*22, dy = -33-i*13;
       if (reduced.matches) heart.style.transform = `translate(${dx}px,${dy}px)`;
       else heart.animate([
@@ -542,10 +558,10 @@
         {transform: "translate(24px,-6px) scale(1)", opacity: 1, offset: .24},
         {transform: `translate(${dx+34}px,${dy}px) scale(1.3)`, opacity: 1, offset: .7},
         {transform: `translate(${dx+42}px,${dy-22}px) scale(.6)`, opacity: 0}
-      ], {duration: 1080, delay: 290+i*515, fill: "both"});
-      note(580+i*95, 1180+i*115, .295+i*.515, .1);
+      ], {duration: 1080, delay, fill: "both"});
+      const stop = note(580+i*95, 1180+i*115, delay/1000, .1);
+      if (stop) kissSounds.push(stop);
     });
-    kissTimer = setTimeout(() => { cherub.hidden = true; }, 2650);
   });
 
   // Keep the release link native. The little chorus plays over the page

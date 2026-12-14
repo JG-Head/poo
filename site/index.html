@@ -450,11 +450,17 @@
   const command = copyCLI.querySelector("code");
   const hint = copyCLI.querySelector(".hint");
   let hintTimer;
+  let copyId = 0;
+  function dismissCopy() {
+    copyId++;
+    clearTimeout(hintTimer);
+    hint.textContent = "";
+    copyCLI.dispatchEvent(new Event("dismissed"));
+  }
   function showCLI(open) {
     terminal.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
-    clearTimeout(hintTimer);
-    hint.textContent = "";
+    dismissCopy();
     (open ? copyCLI : toggle).focus({preventScroll: true});
   }
   toggle.onclick = () => showCLI(true);
@@ -464,15 +470,16 @@
   });
 
   copyCLI.onclick = async () => {
+    dismissCopy();
+    const id = copyId;
     try {
       await navigator.clipboard.writeText(command.textContent);
-      if (terminal.hidden) return;
+      if (terminal.hidden || id !== copyId) return;
       hint.textContent = "✓ Copied";
       copyCLI.dispatchEvent(new Event("copied"));
-      clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => { hint.textContent = ""; }, 2650);
+      hintTimer = setTimeout(dismissCopy, 2650);
     } catch {
-      if (!terminal.hidden) window.getSelection().selectAllChildren(command);
+      if (!terminal.hidden && id === copyId) window.getSelection().selectAllChildren(command);
     }
   };
   (function clock() {
