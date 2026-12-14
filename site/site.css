@@ -35,6 +35,7 @@ nav a:hover { color: #b84d22 }
 .intro { text-align: center; margin-top: clamp(32px, 4.8vh, 65px) }
 h1, h2 { margin: 0; font-family: Fredoka, sans-serif; font-weight: 600; letter-spacing: -.038em; line-height: 1.05 }
 h1 { position: relative; display: inline-block; font-size: clamp(44px, 7vw, 84px) }
+h1 b { display: inline-block; font-weight: inherit }
 h1 span { color: #aa603b }
 h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: rotate(9deg) }
 .summary {
@@ -134,6 +135,19 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
   border: 1px solid #a0785266; border-radius: 15px; background: #a0785212;
   box-shadow: inset 0 2px 4px #532f1514; transition: background .12s;
 }
+.cherub {
+  position: absolute; right: calc(100% + 6px); top: 50%; translate: 0 -68%; width: 143px;
+  pointer-events: none; z-index: 3; filter: drop-shadow(0 4px 3px #71361e26);
+}
+.actions .cherub > svg { width: 100%; height: auto; display: block; overflow: visible }
+.cherub .gift { left: calc(65% - 13px); top: calc(63% - 13px) }
+.cherub .gift svg { width: 100%; height: 100% }
+@media (max-width: 740px) {
+  .cherub { width: 96px; right: auto; left: 0; translate: 0 -65% }
+  #terminal:has(.cherub:not([hidden])) .hint { padding-left: 54px }
+}
+.kiss-lips { transform-origin: 123px 75px; animation: pucker .515s ease-in-out infinite }
+@keyframes pucker { 60% { transform: translateX(3px) scale(1.32) } }
 .cli:hover { background: #a0785222 }
 .cli:active { background: #a0785236 }
 .cli code { font: 12px/1.3 ui-monospace, monospace; text-align: left; user-select: all }
@@ -198,8 +212,7 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 .breath { display: none; pointer-events: none }
 .breathing .breath { display: block }
 .breathing .disk {
-  pointer-events: auto; transform: translate(var(--dx), var(--dy)) scale(var(--swell));
-  transition: transform .48s ease-in-out;
+  pointer-events: auto; transition: none;
 }
 .breathing .disk .casing { transform-origin: center; animation: inhale 1.7s ease-in-out infinite }
 .breathing .gust {
@@ -222,7 +235,39 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
     transition: transform 2.6s ease-in-out;
   }
   .melting .ooze { transform: scaleY(1.28); transition: transform 2.6s ease-in-out }
+  .machine.healing {
+    transform: none; filter: url(#sag) sepia(0) saturate(1);
+    transition: transform 2.18s ease-in-out, filter 2.18s ease-in-out;
+  }
+  .healing .ooze { transform: scaleY(0); transition: transform 1.9s ease-in-out }
 }
+.angel.rescuer { width: clamp(62px,12%,115px); z-index: 4; left: 0; top: 0 }
+.rescuer::before {
+  content: ""; position: absolute; left: -40%; top: 56%; width: 180%; height: 215%;
+  background: linear-gradient(#fffbd0cc, #ffdd763d 72%, transparent);
+  clip-path: polygon(39% 0,61% 0,100% 100%,0 100%); pointer-events: none;
+}
+.rescuer .wand {
+  position: absolute; left: -56%; top: 43%; width: 74%; height: auto;
+  transform-origin: 78% 84%;
+}
+h1 b, h1 span, h1 svg, .summary, .actions > a, .actions > button, #terminal,
+.availability, .guide, .meter, .controls {
+  transition: translate .4s ease-out, rotate .4s ease-out, filter .45s;
+}
+h1 span { display: inline-block }
+h1.scorched b, h1.scorched span, h1.scorched svg, .scorched:is(.summary,.availability,.guide,.meter,.controls),
+.actions.scorched > :is(a,button,#terminal) {
+  translate: 0 13px; rotate: -6deg; filter: sepia(.85) brightness(.67);
+  transition-timing-function: cubic-bezier(.4,0,.72,1.4);
+}
+h1.scorched b:nth-child(odd) { translate: 0 25%; rotate: 10deg; transition-delay: .09s }
+h1.scorched b:nth-child(2) { translate: 0 40%; rotate: -9deg }
+h1.scorched b:nth-child(4) { translate: 0 17%; rotate: -4deg; transition-delay: .16s }
+h1.scorched svg { translate: -5px 52px; rotate: 46deg }
+.summary.scorched { rotate: 2deg; translate: 0 11px }
+.actions.scorched > button { rotate: 8deg; translate: 0 19px }
+.availability.scorched { translate: 0 10px; rotate: -3deg }
 .chorus { position: fixed; inset: 0; overflow: hidden; z-index: 12; pointer-events: none }
 .chorus span { position: absolute }
 .chorus svg { overflow: visible; display: block; width: 100%; animation: dance .4s ease-in-out var(--beat) infinite alternate }
@@ -247,13 +292,8 @@ h1 svg { position: absolute; width: .71em; top: -.1em; left: 100%; transform: ro
 }
 .shower { position: fixed; inset: 0; overflow: hidden; z-index: 9; pointer-events: none }
 .shower .gift { left: -13px; top: -13px; filter: none }
-/* The heat tint covers the page. Flame patches only appear where the disk aims. */
-.inferno {
-  position: fixed; inset: 0; z-index: 10; overflow: hidden; pointer-events: none;
-  background: radial-gradient(ellipse at center, #ff230922 5%, #ef170598 67%, #aa0807ec);
-  opacity: 0; visibility: hidden; transition: opacity 1.15s, visibility 1.15s;
-}
-.inferno.burning { visibility: visible; opacity: calc(.15 + .85 * var(--heat)); transition-duration: .45s }
+.inferno { position: fixed; inset: 0; z-index: 10; overflow: hidden; pointer-events: none }
+.inferno:empty { display: none }
 .inferno canvas { display: block; width: 100%; height: 100% }
 .gift {
   pointer-events: none; position: absolute; width: 26px; height: 26px;

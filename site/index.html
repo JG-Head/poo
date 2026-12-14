@@ -177,7 +177,7 @@
 
   <main>
   <section class="intro">
-    <h1>Get your disk back<span>.</span>
+    <h1><b>Get</b> <b>your</b> <b>disk</b> <b>back</b><span>.</span>
       <svg viewBox="0 0 62 66" fill="#ffcc50" stroke="#432b1e" stroke-width="2.8" stroke-linejoin="round" aria-hidden="true">
         <path d="M32 4Q35 27 56 29Q35 33 32 55Q29 33 9 29Q29 27 32 4Z"/>
         <path d="M8 42Q9 50 16 52Q9 54 8 63Q7 54 1 52Q7 50 8 42Z" stroke-width="2"/>
@@ -194,6 +194,29 @@
         Install via CLI
       </button>
       <div id="terminal" hidden>
+        <div class="cherub" hidden aria-hidden="true">
+          <svg viewBox="0 0 190 124" fill="none" stroke="#492c21" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path fill="#fff" stroke="#b9a998" d="M17 115Q0 108 14 99Q19 94 29 98Q36 80 57 93Q68 77 93 91Q106 79 125 91Q151 75 161 94C184 87 192 114 170 116Q95 126 17 115Z"/>
+            <path fill="#fffdf8" d="M97 72C71 13 25 10 42 36Q30 51 52 55Q47 69 74 69L88 79Z"/>
+            <path d="M42 36L62 47M52 55L68 59" stroke="#cdba9f"/>
+            <g transform="translate(-3 -6) rotate(5 113 70)">
+              <ellipse cx="113" cy="14" rx="29" ry="6" stroke="#ae6827" stroke-width="6"/>
+              <ellipse cx="113" cy="14" rx="29" ry="6" stroke="#ffe679"/>
+              <path fill="#78859d" d="M61 81L74 45H149L165 81V92Q165 102 154 102H72Q61 102 61 92Z"/>
+              <path fill="url(#metal)" d="M61 79L70 40Q72 30 83 30H141Q153 30 155 44L165 79Q166 88 155 88H71Q59 88 61 79Z"/>
+              <path d="M75 95H111"/><circle cx="145" cy="95" r="4" fill="#89ed97" stroke-width="1.5"/>
+              <path fill="#ffce50" transform="translate(7 -1) scale(.94 .93)" d="M76 71Q59 70 65 57Q49 41 70 35Q72 20 88 28Q99 13 112 26Q128 17 135 30Q161 25 157 42Q172 57 153 60Q145 59 142 50Q131 57 125 45Q113 58 101 46Q95 60 82 56Q85 71 76 71Z"/>
+              <path d="M74 44Q85 49 84 38M104 33Q103 41 112 39M132 35Q140 43 145 36" stroke="#e08b22"/>
+              <g fill="#ffa5a0" stroke="none"><ellipse cx="99" cy="75" rx="7" ry="4"/><ellipse cx="146" cy="74" rx="6" ry="4"/></g>
+              <ellipse cx="108" cy="65" rx="4.6" ry="6" fill="#30253b"/>
+              <circle cx="109" cy="63" r="1.7" fill="white" stroke="none"/>
+              <path d="M134 67Q139 59 145 65" stroke-width="4"/>
+              <path class="kiss-lips" d="M121 72Q130 70 127 75Q134 80 122 80" fill="#fc7798" stroke="#982f51"/>
+            </g>
+            <path fill="#ffe2bc" d="M108 99Q81 104 65 97Q54 92 53 100Q53 111 83 111Q99 110 111 106Z"/>
+            <path fill="#ffe2bc" d="M154 96Q162 113 173 99Q179 92 168 79Q156 64 150 72Q144 80 159 86L163 95Z"/>
+          </svg>
+        </div>
         <button class="cli" aria-label="Copy the CLI install command">
           <code>curl -fsSL <span>poo.morajabi.com/install | sh</span></code>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -445,8 +468,9 @@
       await navigator.clipboard.writeText(command.textContent);
       if (terminal.hidden) return;
       hint.textContent = "✓ Copied";
+      copyCLI.dispatchEvent(new Event("copied"));
       clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => { hint.textContent = ""; }, 1500);
+      hintTimer = setTimeout(() => { hint.textContent = ""; }, 2650);
     } catch {
       if (!terminal.hidden) window.getSelection().selectAllChildren(command);
     }

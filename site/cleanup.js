@@ -373,20 +373,25 @@
 
   // An angel keeps the original silhouette. The brown target can then
   // respawn independently, even if a new round starts during a flight.
-  function releaseAngel(button, spot, width) {
+  function makeAngel(shape) {
     const angel = document.createElement("span");
     angel.className = "angel";
     angel.setAttribute("aria-hidden", "true");
-    angel.style.cssText = button.style.cssText;
     angel.innerHTML = `<svg viewBox="0 0 100 100" style="--icing:url(#vanilla)">
       <g class="wings">
         <g class="wing"><use href="#feathers"/></g>
         <g transform="translate(100 0) scale(-1 1)"><g class="wing"><use href="#feathers"/></g></g>
       </g>
-      <use href="#${spot.shape}"/>
+      <use href="#${shape}"/>
       <path d="M30 62q6 9 12 0m16 0q6 9 12 0M44 72q6 6 12 0" stroke="#33264c" fill="none" stroke-width="3.5" stroke-linecap="round"/>
       <use href="#halo" class="halo"/>
     </svg>`;
+    return angel;
+  }
+
+  function releaseAngel(button, spot, width) {
+    const angel = makeAngel(spot.shape);
+    angel.style.cssText = button.style.cssText;
     button.hidden = true;
     button.parentNode.append(angel);
     const side = parseFloat(button.style.left) < width / 2 ? 1 : -1;
@@ -518,6 +523,31 @@
     };
   }
 
+  const cherub = document.querySelector(".cherub");
+  let kissTimer;
+  document.querySelector(".cli").addEventListener("copied", () => {
+    clearTimeout(kissTimer);
+    cherub.hidden = false;
+    cherub.querySelectorAll(".gift").forEach(heart => heart.remove());
+    if (!reduced.matches) {
+      cherub.animate([{opacity: 0, transform: "translateY(25px)"}, {opacity: 1, offset: .12}, {opacity: 1, offset: .87},
+        {opacity: 0, transform: "translateY(-12px)"}], {duration: 2650, fill: "backwards"});
+    }
+    [0, 1, 2].forEach(i => {
+      const heart = makeGift(cherub, "heart");
+      const dx = (i+1)*22, dy = -33-i*13;
+      if (reduced.matches) heart.style.transform = `translate(${dx}px,${dy}px)`;
+      else heart.animate([
+        {transform: "scale(0)", opacity: 0},
+        {transform: "translate(24px,-6px) scale(1)", opacity: 1, offset: .24},
+        {transform: `translate(${dx+34}px,${dy}px) scale(1.3)`, opacity: 1, offset: .7},
+        {transform: `translate(${dx+42}px,${dy-22}px) scale(.6)`, opacity: 0}
+      ], {duration: 1080, delay: 290+i*515, fill: "both"});
+      note(580+i*95, 1180+i*115, .295+i*.515, .1);
+    });
+    kissTimer = setTimeout(() => { cherub.hidden = true; }, 2650);
+  });
+
   // Keep the release link native. The little chorus plays over the page
   // independently of how long the download takes.
   const song = new Audio("audio/celebrate.mp3");
@@ -579,16 +609,31 @@
             const start = (j ? w-cx+width : -cx-width)*86/width;
             const outside = `translate(${start}px,${dir*60}px) rotate(${dir*20}deg)`;
             partner.style.transformOrigin = (j ? 119 : 43) + "px 37px";
+            // The center pair stacks up for two spins, then rejoins hands.
+            const stunt = j ? [
+              [.34, "none"], [.42, "translate(-19px,-99px) rotate(180deg)"],
+              [.49, "translate(-38px,-61px) rotate(360deg)"],
+              [.69, "translate(-38px,-61px) rotate(360deg)"],
+              [.75, "translate(-12px,-94px) rotate(195deg)"], [.82, "none"]
+            ] : [[.34,"none"], [.49,"translateX(38px)"], [.69,"translateX(38px)"], [.82,"none"]];
             partner.animate([
               {transform: outside},
               {transform: `translateX(${dir*25}px) rotate(${-dir*14}deg)`, offset: .15},
               {transform: "none", offset: .23},
+              ...(i === 2 ? stunt.map(([offset,transform]) => ({offset,transform})) : []),
               {transform: "none", offset: .88},
               {transform: outside}
             ], {duration: 4460, delay, fill: "both", easing: "linear"});
           });
+          if (i === 2) {
+            singer.style.zIndex = 1;
+            singer.animate([{transform: "rotateY(0)"}, {transform: "rotateY(720deg)"}],
+              {duration: 890, delay: delay+2190, easing: "ease-in-out"});
+          }
           singer.querySelector("path").animate([
             {opacity: 0, offset: 0}, {opacity: 1, offset: .045},
+            ...(i === 2 ? [{offset: .16, opacity: 1}, {offset: .19, opacity: 0},
+              {offset: .88, opacity: 0}, {offset: .9, opacity: 1}] : []),
             {opacity: 1, offset: .94}, {opacity: 0}
           ], {duration: 3030, delay: 960+delay, fill: "both"});
           continue;
@@ -810,6 +855,112 @@
     };
   }
 
+  const sag = document.querySelector("#sag feDisplacementMap");
+  const damageable = [...document.querySelectorAll("h1, .summary, .actions, .availability, .guide, .meter, .controls")];
+  const damaged = new Set();
+  let rescue, repairFrame;
+  function scorch(x, y, hitX, hitY) {
+    // Test the path of the plume against each item, including things
+    // the disk breathes across on its way to the landing point.
+    for (const part of damageable) {
+      if (damaged.has(part)) continue;
+      const box = part.getBoundingClientRect();
+      for (let i = 2; i <= 12; i++) {
+        const t = i/12, r = t*26;
+        const px = x+(hitX-x)*t, py = y+(hitY-y)*t;
+        if (px < box.left-r || px > box.right+r || py < box.top-r || py > box.bottom+r) continue;
+        damaged.add(part);
+        part.classList.add("scorched");
+        break;
+      }
+    }
+  }
+
+  function restore() {
+    cancelAnimationFrame(repairFrame);
+    rescue?.remove();
+    rescue = null;
+    for (const part of damaged) part.classList.remove("scorched");
+    damaged.clear();
+    machine.classList.remove("melting", "healing");
+    sag.setAttribute("scale", 105);
+  }
+
+  function repairPage() {
+    if (!machine.classList.contains("melting") || reduced.matches) return restore();
+    const bench = machine.parentNode;
+    const base = bench.getBoundingClientRect();
+    const angel = makeAngel("pile");
+    angel.classList.add("rescuer");
+    angel.insertAdjacentHTML("beforeend", `<svg class="wand" viewBox="0 0 64 74" stroke="#5d3d29" stroke-width="3" stroke-linejoin="round">
+      <path d="M14 12L24 7 53 60Q54 69 44 67Z" fill="#a46b49"/>
+      <path d="M26 31L35 26M31 39L40 34" stroke="#ffe289"/>
+      <g transform="rotate(-27 21 20)">
+        <rect x="1" y="10" width="43" height="23" rx="6" fill="#9c83d9"/>
+        <path d="M8 12V31M37 12V31" stroke="#fff1b9"/>
+        <path d="M22 5L27 15 38 16 30 24 32 34 22 29 12 34 14 24 6 16 17 15Z" fill="#ffd458"/>
+      </g>
+    </svg>`);
+    bench.append(angel);
+    rescue = angel;
+    const size = angel.offsetWidth;
+    const point = part => {
+      const box = part.getBoundingClientRect();
+      return {
+        part, x:Math.min(base.width-size*.6, box.left-base.left+box.width*.5+size*.8),
+        y:box.top-base.top+box.height*.5-size*.52
+      };
+    };
+    const route = [...damaged].map(point).sort((a,b) => a.y-b.y);
+    const top = machine.offsetTop, width = machine.offsetWidth, height = machine.offsetHeight;
+    route.push({part: machine, x:width*.26, y:top+height*.24});
+    if (soundContext()) {
+      choir.currentTime = 0;
+      choir.play().catch(() => {});
+    }
+    const start = performance.now();
+    let index = 0, previous = 0;
+    const stride = 640;
+    function glide(now) {
+      const elapsed = Math.max(0,now-start);
+      const current = Math.min(route.length-1, Math.floor(elapsed/stride));
+      const dest = route[current];
+      const from = route[current-1] || {x:width*.88, y:dest.y-80};
+      const t = Math.min(1, (elapsed-current*stride)/stride);
+      const progress = t*t*(3-2*t);
+      let x = from.x + (dest.x-from.x)*progress;
+      let y = from.y + (dest.y-from.y)*progress - Math.sin(t*Math.PI)*40;
+      let tilt = Math.sin(t*Math.PI)*9;
+      while (index < current || (index === current && t >= .8)) {
+        const part = route[index].part;
+        angel.querySelector(".wand").animate([
+          {transform:"rotate(50deg)"}, {transform:"rotate(-34deg)",offset:.38}, {transform:"rotate(0)"}
+        ], 320);
+        if (part === machine) machine.classList.add("healing");
+        else part.classList.remove("scorched");
+        note(345, 145, .095, .115, "triangle");
+        bell(784 + index*92, .12);
+        index++;
+      }
+      const u = Math.max(0, (elapsed-route.length*stride)/2200);
+      if (u > 0) {
+        const ease = Math.min(1,u)**2*(3-2*Math.min(1,u));
+        x += width*.58*ease;
+        y += height*.13*Math.sin(ease*Math.PI*3) - 180*Math.max(0,(u-1)*4)**2;
+        tilt = Math.sin(ease*Math.PI*4)*8;
+        if (u > previous+.015) {
+          sag.setAttribute("scale",105*(1-ease));
+          previous = u;
+        }
+      }
+      const scale = Math.min(1,elapsed/340,Math.max(0,(1.25-u)*4));
+      angel.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) rotate(${tilt}deg) scale(${scale})`;
+      if (u >= 1.25) restore();
+      else repairFrame = requestAnimationFrame(glide);
+    }
+    repairFrame = requestAnimationFrame(glide);
+  }
+
   // Wind up a breath, then sweep the flame across the chassis. Keep the
   // button at home so the original tap target works throughout the effect.
   let breathDelay, breathTimer, windSource, flames;
@@ -824,7 +975,7 @@
       [machine, .77, .65, .7, .45]
     ];
     flames = flameField();
-    let index = 0;
+    let index = 0, prior;
     function exhale() {
       const [target, u, v, tx, ty] = stops[index++ % stops.length];
       const home = diskButton.getBoundingClientRect();
@@ -836,17 +987,27 @@
       const unit = home.width * swell / 72;
       const dx = hitX-x, dy = hitY-y-6*unit;
       diskButton.style.setProperty("--aim", Math.atan2(-dx,dy) + "rad");
-      diskButton.style.setProperty("--dx", (x-home.left-home.width/2) + "px");
-      diskButton.style.setProperty("--dy", (y-home.top-home.height/2) + "px");
-      diskButton.style.setProperty("--swell", swell);
+      const dest = {x: x-home.left-home.width/2, y: y-home.top-home.height/2, size: swell};
+      const from = prior || {x: 0, y: 0, size: 1};
+      bounce?.cancel();
+      bounce = disk.animate(Array.from({length: 21}, (_, i) => {
+        const t = i/20, progress = t*t*(3-2*t);
+        const arc = Math.sin(t*Math.PI);
+        const px = from.x+(dest.x-from.x)*progress;
+        const py = from.y+(dest.y-from.y)*progress - arc*Math.min(65, y*.22);
+        const size = from.size+(dest.size-from.size)*progress;
+        return {transform: `translate(${px}px,${py}px) rotate(${arc*Math.sign(dest.x-from.x)*14}deg) scale(${size})`};
+      }), {duration: 585, fill: "forwards"});
+      prior = dest;
       diskButton.classList.add("breathing");
       breathDelay = setTimeout(() => {
         flames.emit(x, y+6*unit, hitX, hitY, 26*unit, () => {
+          scorch(x, y+6*unit, hitX, hitY);
           fireSound(heatStep/maxHeat);
           whoosh();
           if (target === machine) machine.classList.add("melting");
         });
-      }, 490);
+      }, 585);
     }
     function whoosh() {
       const ctx = soundContext();
@@ -855,6 +1016,15 @@
       source.buffer = noiseBuffer(ctx);
       source.loop = true;
       const now = ctx.currentTime;
+      if (index === 1) {
+        // A single soft, rounded squeak underneath the exhale.
+        const voice = ctx.createOscillator(), volume = ctx.createGain();
+        voice.frequency.setValueCurveAtTime(new Float32Array([255,360,475,451,422,315,248]), now, .4);
+        volume.gain.setValueCurveAtTime(new Float32Array([0,.029,.038,.025,.012,0]), now, .4);
+        voice.connect(volume).connect(output);
+        voice.start(now);
+        voice.stop(now+.41);
+      }
       wind.type = "bandpass";
       wind.frequency.setValueAtTime(430, now);
       wind.frequency.exponentialRampToValueAtTime(2350, now + .32);
@@ -875,7 +1045,6 @@
     heatStep++;
     const heat = heatStep / maxHeat;
     diskButton.dataset.pressure = 1 + Math.ceil(4 * heat);
-    inferno.style.setProperty("--heat", heat);
     inferno.classList.add("burning");
     if (fire) fireSound(heat);
     if (heatStep >= 4) breathe();
@@ -893,7 +1062,7 @@
     }, heatInterval);
   }
 
-  function resetPressure() {
+  function resetPressure(heal = false) {
     clearTimeout(cooldown);
     taps = 0;
     delete diskButton.dataset.pressure;
@@ -906,7 +1075,8 @@
     windSource?.stop();
     windSource = null;
     diskButton.classList.remove("breathing");
-    machine.classList.remove("melting");
+    if (heal) repairPage();
+    else restore();
     heatTimer = null;
     heatStep = 0;
     inferno.classList.remove("burning", "peak");
@@ -918,6 +1088,7 @@
   }
 
   function cancelGesture() {
+    if (rescue) choir.pause();
     resetPressure();
     clearTimeout(releaseTimer);
     clearTimeout(showerTimer);
@@ -975,8 +1146,10 @@
     taps = Math.min(taps + 1, clean ? 5 : maxHeat + 1);
     const pendingHeat = clean ? 0 : taps - 1 - heatStep;
     cooldown = setTimeout(() => {
+      const lastPose = flames && getComputedStyle(disk).transform;
       if (taps > 1) react(health.dataset.mood, 0);
-      resetPressure();
+      resetPressure(!clean);
+      if (lastPose) bounce = disk.animate([{transform:lastPose},{transform:"none"}], {duration:560,easing:"ease-in-out"});
     }, clean ? 1150 : pendingHeat * heatInterval + (taps > maxHeat ? 3450 : 1850));
     if (taps === 1) return;
     if (!clean) {
@@ -995,7 +1168,7 @@
   }
 
   function interrupt() {
-    if (taps || flight || shower.childElementCount) {
+    if (taps || flight || shower.childElementCount || rescue) {
       cancelGesture();
       react(health.dataset.mood, 0);
     }
@@ -1012,6 +1185,7 @@
     if (e.repeat && e.key === "Enter") e.preventDefault();
   };
   diskButton.onclick = () => {
+    if (rescue) { choir.pause(); restore(); }
     if (flight || (taps === 5 && diskButton.classList.contains("inflating"))) return;
     const count = Number(meter.getAttribute("aria-valuenow"));
     if (!count) {
