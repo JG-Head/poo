@@ -270,7 +270,16 @@ pub(crate) fn run_capture_bytes(cmd: &[&str], timeout_secs: u64) -> Option<Vec<u
 
 /// Runs a prepared command with a timeout: its exit status and stdout, whatever the status.
 /// None when it could not start, timed out or its output could not be read.
-pub(crate) fn run_command(mut command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+pub(crate) fn run_command(command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    run_reading(command, timeout_secs, false).map(|(status, out, _)| (status, out))
+}
+
+/// `run_command`, with what the command wrote to stderr as well.
+pub(crate) fn run_command_with_stderr(command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    run_reading(command, timeout_secs, true)
+}
+
+fn run_reading(mut command: std::process::Command, timeout_secs: u64, stderr: bool) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
@@ -278,19 +287,31 @@ pub(crate) fn run_command(mut command: std::process::Command, timeout_secs: u64)
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if stderr { Stdio::piped() } else { Stdio::null() })
         .process_group(0)
         .spawn()
         .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = tx.send(stdout.read_to_end(&mut buf).ok().map(|_| buf));
-    });
+    // Each pipe is read on its own thread, so a full one never blocks the child.
+    fn read(mut r: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<Vec<u8>>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = tx.send(r.read_to_end(&mut buf).ok().map(|_| buf));
+        });
+        rx
+    }
+    let out_rx = read(child.stdout.take()?);
+    let err_rx = child.stderr.take().map(read);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     match wait_until(&mut child, deadline) {
-        Waited::Exited(status) => finish_reading(&child, &rx, deadline).map(|out| (status, out)),
+        Waited::Exited(status) => {
+            let out = finish_reading(&child, &out_rx, deadline)?;
+            let err = match err_rx {
+                Some(rx) => finish_reading(&child, &rx, deadline)?,
+                None => vec![],
+            };
+            Some((status, out, err))
+        }
         Waited::TimedOut | Waited::Failed(_) => None,
     }
 }

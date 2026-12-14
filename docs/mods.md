@@ -106,7 +106,7 @@ action = "delete"          # delete | trash | command
   parent directory of that name and a file in its parent. `params.children_by_name` maps
   name globs to lists of child globs, at least one of which must match for that name.
 - `provider` asks a provider for items. Built-in providers: `git-worktrees`,
-  `git-ignored`, `xcode-derived-data`, `simulator-devices`, `simulator-runtimes`,
+  `git-ignored`, `git-pack-garbage`, `xcode-derived-data`, `simulator-devices`, `simulator-runtimes`,
   `docker`, `homebrew`, `versions`, `exec`. Providers take parameters under `params`.
   `versions` lists old versions in `params.path`, keeping the one any `params.active`
   symlink points into and the newest `params.keep` others.

@@ -253,6 +253,116 @@ fn sequence_name(gd: &Path) -> Option<&'static str> {
     }
 }
 
+/// Resolve a commondir file's path relative to its Git directory.
+pub fn resolve_common_dir(git_dir: &Path, text: &str) -> Option<PathBuf> {
+    std::fs::canonicalize(git_dir.join(text.trim())).ok()
+}
+
+/// Resolve linked worktrees to their shared object store.
+pub fn common_dir(checkout: &Path) -> Option<PathBuf> {
+    if std::fs::symlink_metadata(checkout.join(".git")).ok()?.file_type().is_symlink() { return None; }
+    let dir = std::fs::canonicalize(git_dir(checkout)?).ok()?;
+    match std::fs::read_to_string(dir.join("commondir")) {
+        Ok(text) => resolve_common_dir(&dir, &text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(dir),
+        Err(_) => None,
+    }
+}
+
+#[derive(Debug)]
+pub struct PackFile {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub modified: i64,
+}
+
+/// Git's answer for one object store, kept while its objects and pack folders are unchanged:
+/// asking `git count-objects` in every repository on every scan cost up to a second.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PackGarbageSeen {
+    stamp: (i128, i128),
+    /// Names in objects/pack. An answer git could not give is asked again next time.
+    files: Vec<String>,
+}
+
+fn dir_stamp(dir: &Path) -> Option<i128> {
+    let m = std::fs::symlink_metadata(dir).ok()?;
+    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(t.as_nanos() as i128)
+}
+
+/// `pack_garbage`, answered from `seen` when the store's folders have not changed since (files
+/// are measured again, so one still growing shows its size now). Returns what to remember.
+pub fn pack_garbage_cached(common: &Path, seen: Option<&PackGarbageSeen>) -> (Option<Vec<PackFile>>, Option<PackGarbageSeen>) {
+    let objects = common.join("objects");
+    let pack = objects.join("pack");
+    let Some(stamp) = dir_stamp(&objects).zip(dir_stamp(&pack)) else { return (None, None) };
+    if let Some(old) = seen.filter(|s| s.stamp == stamp) {
+        let again: Option<Vec<PackFile>> = old.files
+            .iter()
+            .map(|n| {
+                let path = pack.join(n);
+                let md = std::fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file())?;
+                Some(PackFile { modified: crate::fsutil::mtime(&path)?, bytes: md.len(), path })
+            })
+            .collect();
+        if let Some(files) = again {
+            return (Some(files), Some(old.clone()));
+        }
+    }
+    let files = pack_garbage(common);
+    let keep = files.as_ref().map(|f| PackGarbageSeen { stamp, files: f.iter().filter_map(|p| p.path.file_name().map(|n| n.to_string_lossy().into_owned())).collect() });
+    (files, keep)
+}
+
+/// Only trust a complete, unambiguous account from Git, never a filename heuristic.
+pub fn pack_garbage(common: &Path) -> Option<Vec<PackFile>> {
+    let objects = common.join("objects");
+    let pack = objects.join("pack");
+    for dir in [&objects, &pack] {
+        let md = std::fs::symlink_metadata(dir).ok()?;
+        if !md.file_type().is_dir() { return None; }
+    }
+    // Alternates can refer to another store; skip rather than probing outside the scope.
+    match std::fs::symlink_metadata(objects.join("info/alternates")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+        _ => return None,
+    }
+    // Through `command`: hooks, fsmonitor and the caller's GIT_* settings stay out.
+    let mut c = command(common);
+    c.arg(format!("--git-dir={}", common.to_str()?)).args(["--no-optional-locks", "count-objects", "-v"]).env("LC_ALL", "C");
+    let (status, out, err) = crate::util::run_command_with_stderr(c, 10)?;
+    if !status.success() {
+        return None;
+    }
+    parse_pack_garbage(&pack, &out, &err)
+}
+
+fn parse_pack_garbage(pack: &Path, out: &[u8], err: &[u8]) -> Option<Vec<PackFile>> {
+    let out = std::str::from_utf8(out).ok()?;
+    let mut counts = out.lines().filter_map(|line| line.strip_prefix("garbage: "));
+    let count: usize = counts.next()?.parse().ok()?;
+    if counts.next().is_some() { return None; }
+    let mut seen = std::collections::HashSet::new();
+    let mut files = Vec::new();
+    let stderr = std::str::from_utf8(err).ok()?;
+    if stderr.chars().any(|c| c.is_control() && c != '\n') { return None; }
+    for line in stderr.lines() {
+        if line.is_empty() { return None; }
+        let warning = line.strip_prefix("warning: ")?;
+        let path = ["garbage found: ", "no corresponding .idx: ", "no corresponding .pack: ", "no corresponding .idx or .pack: "]
+            .iter().find_map(|prefix| warning.strip_prefix(prefix))?;
+        let path = PathBuf::from(path);
+        if !path.is_absolute() || path.parent()? != pack || !seen.insert(path.clone()) { return None; }
+        let md = std::fs::symlink_metadata(&path).ok()?;
+        if !md.file_type().is_file() { return None; }
+        files.push(PackFile { modified: crate::fsutil::mtime(&path)?, bytes: md.len(), path });
+    }
+    if files.len() != count { return None; }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Some(files)
+}
+
 /// Last commit, checkout, merge or rebase in the checkout. The index is not used: any tool
 /// running `git status` rewrites it, so it says nothing about real work.
 pub fn last_activity(checkout: &Path) -> Option<i64> {
@@ -889,5 +999,46 @@ mod tests {
         assert_eq!(overrides_for(b"").unwrap(), Vec::<String>::new());
         // A driver name `-c` cannot carry: refuse rather than run it.
         assert_eq!(overrides_for(&listing(&[("local", "filter.a=b.clean", "x")])), None);
+    }
+}
+
+#[cfg(test)]
+mod pack_garbage_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn pack_garbage_parser_rejects_ambiguous_output() {
+        let base = std::env::temp_dir().join(format!("poo-pack-parser-{}", std::process::id()));
+        std::fs::create_dir(&base).unwrap();
+        let base = std::fs::canonicalize(base).unwrap();
+        struct TempTree(PathBuf);
+        impl Drop for TempTree {
+            fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        }
+        let _cleanup = TempTree(base.clone());
+        let file = base.join("file");
+        std::fs::write(&file, b"abc").unwrap();
+        let stdout = b"garbage: 1\n";
+        for reason in ["garbage found", "no corresponding .idx", "no corresponding .pack", "no corresponding .idx or .pack"] {
+            let stderr = format!("warning: {reason}: {}\n", file.display());
+            assert_eq!(parse_pack_garbage(&base, stdout, stderr.as_bytes()).unwrap().len(), 1);
+        }
+        assert!(parse_pack_garbage(&base, b"garbage: 0\n", b"").unwrap().is_empty());
+        let line = format!("warning: garbage found: {}\n", file.display());
+        for (out, err) in [
+            (b"count: 1\n".as_slice(), line.clone()),
+            (b"garbage: 2\n", line.clone()),
+            (stdout, format!("{line}{line}")),
+            (stdout, format!("{line}\n")),
+            (stdout, format!("{line}unexpected\n")),
+            (stdout, "warning: garbage found: relative\n".into()),
+            (stdout, format!("warning: garbage found: {}\n", base.join("sub/file").display())),
+            (stdout, format!("warning: garbage found: {}\n", base.join("missing").display())),
+            (stdout, format!("warning: garbage found: {}\r\n", file.display())),
+        ] { assert!(parse_pack_garbage(&base, out, err.as_bytes()).is_none(), "{err:?}"); }
+        let link = base.join("link");
+        symlink(&file, &link).unwrap();
+        assert!(parse_pack_garbage(&base, stdout, format!("warning: garbage found: {}\n", link.display()).as_bytes()).is_none());
     }
 }

@@ -117,12 +117,8 @@ impl<'a> Walker<'a> {
                         proj.kind = "worktree".into();
                         let common = std::fs::read_to_string(gd.join("commondir"))
                             .ok()
-                            .map(|c| {
-                                let c = PathBuf::from(c.trim());
-                                if c.is_absolute() { c } else { gd.join(c) }
-                            });
+                            .and_then(|c| git::resolve_common_dir(&gd, &c));
                         proj.repo = common
-                            .and_then(|c| std::fs::canonicalize(c).ok())
                             .and_then(|c| c.parent().map(|p| p.to_path_buf()));
                     }
                     if let Ok(head) = std::fs::read_to_string(gd.join("HEAD")) {
@@ -580,7 +576,7 @@ fn dedupe_candidates<'a>(found: Vec<(PathBuf, &'a Rule, bool)>) -> Vec<(PathBuf,
 
 fn rule_with_provider<'a>(cat: &'a Catalog, provider: &str) -> Vec<&'a Rule> {
     // Isolated scans keep only the git providers, which look at the folders being walked.
-    if isolated() && !matches!(provider, "git-ignored" | "git-worktrees") {
+    if isolated() && !matches!(provider, "git-ignored" | "git-worktrees" | "git-pack-garbage") {
         return vec![];
     }
     cat.enabled_rules()
@@ -863,7 +859,7 @@ fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
 
     *phase.lock().unwrap_or_else(|e| e.into_inner()) = "classifying".into();
     warnings.extend(blocked_warnings());
-    let report = build_report(cfg, cat, raws, found_projects, &procs_list, roots, warnings, started);
+    let report = build_report(cfg, cat, raws, found_projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report built");
     report_progress(true);
     report
@@ -1533,6 +1529,65 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
     finish(v, Tier::Warm)
 }
 
+/// Garbage Git reports in each object store, once per store however many checkouts share it.
+/// Report-only: poo never cleans it, it says what does.
+fn pack_garbage_items(rule: &Rule, found: &[FoundProject], roots: Option<&[PathBuf]>) -> Vec<Raw> {
+    // A scan of chosen roots asks only stores inside them (a worktree's store can be elsewhere).
+    let roots: Option<Vec<PathBuf>> = roots.map(|r| r.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect());
+    let mut stores: HashMap<PathBuf, &FoundProject> = HashMap::new();
+    for project in found.iter().filter(|f| matches!(f.kind.as_str(), "repo" | "worktree" | "submodule")) {
+        let Some(common) = git::common_dir(&project.path) else { continue };
+        if roots.as_ref().is_some_and(|r| !r.iter().any(|root| common.starts_with(root))) {
+            continue;
+        }
+        stores.entry(common).and_modify(|old| {
+            if (project.kind != "repo", &project.path) < (old.kind != "repo", &old.path) { *old = project; }
+        }).or_insert(project);
+    }
+    let cache_path = crate::config::state_dir().join("pack-garbage.json");
+    let seen: HashMap<PathBuf, git::PackGarbageSeen> = std::fs::read(&cache_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let answers: Vec<(PathBuf, &FoundProject, Option<Vec<git::PackFile>>, Option<git::PackGarbageSeen>)> = stores
+        .into_par_iter()
+        .map(|(common, project)| {
+            let (files, keep) = git::pack_garbage_cached(&common, seen.get(&common));
+            (common, project, files, keep)
+        })
+        .collect();
+    // Only the stores this scan found: the file never grows past the repositories you have.
+    let remember: HashMap<&PathBuf, &git::PackGarbageSeen> = answers.iter().filter_map(|(c, _, _, k)| Some((c, k.as_ref()?))).collect();
+    if let Ok(bytes) = serde_json::to_vec(&remember) {
+        let _ = std::fs::create_dir_all(crate::config::state_dir());
+        let tmp = cache_path.with_extension(format!("json.tmp-{}", std::process::id()));
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(tmp, &cache_path);
+        }
+    }
+    answers.into_iter().filter_map(|(common, project, files, _)| {
+        let files = files?;
+        if files.is_empty() { return None; }
+        let total = files.iter().try_fold(0u64, |sum, f| sum.checked_add(f.bytes))?;
+        let newest = files.iter().map(|f| f.modified).max()?;
+        let oldest = files.iter().map(|f| f.modified).min()?;
+        let children = files.iter().map(|f| Child { name: f.path.file_name().unwrap().to_string_lossy().into_owned(), bytes: f.bytes }).collect();
+        let days = crate::util::days_since(oldest).max(0) as u64;
+        let reasons = vec![format!("Git reports {} here as garbage ({}); the oldest was last written {} ago; a fetch or repack may still be running",
+            crate::util::plural(files.len() as u64, "file"), crate::util::bytes(total), crate::util::plural(days, "day"))];
+        let metadata: Vec<_> = files.iter().map(|f| {
+            let name = f.path.file_name().unwrap().to_string_lossy().into_owned();
+            let age_days = crate::util::days_since(f.modified).max(0);
+            serde_json::json!({"name": name, "bytes": f.bytes, "modified": f.modified, "age_days": age_days})
+        }).collect();
+        let mut meta = BTreeMap::new();
+        meta.insert("pack_garbage".into(), serde_json::json!(metadata));
+        // Named after the repository, so a list of them says which one.
+        let repo = if common.file_name().is_some_and(|n| n == ".git") { common.parent() } else { Some(common.as_path()) };
+        let repo = repo.and_then(|r| r.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| rule.name.clone());
+        Some(Raw { path: common.join("objects/pack"), name: format!("{}: {}", repo, rule.name.to_lowercase()), rule: rule.id.clone(),
+            sized: Some((Sized::of(total, files.len() as u64, newest), children)), last_used: Some(newest),
+            project: Some(project.path.clone()), reasons, meta, origin: "pack-garbage".into(), report_only: true, ..Default::default() })
+    }).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_report(
     cfg: &Config,
@@ -1543,6 +1598,7 @@ fn build_report(
     roots: Vec<PathBuf>,
     warnings: Vec<String>,
     started: Instant,
+    opts: &ScanOptions,
 ) -> Report {
     // Projects by path, for activity lookups (longest prefix wins).
     // The deepest project folder above a path is its longest prefix; on duplicates the first wins.
@@ -1557,6 +1613,11 @@ fn build_report(
 
     // Drop raws nested inside another non-worktree item (already counted there).
     let mut raws = raws;
+    if !opts.no_providers {
+        if let Some(rule) = rule_with_provider(cat, "git-pack-garbage").into_iter().next() {
+            raws.extend(pack_garbage_items(rule, &found, opts.roots.as_deref()));
+        }
+    }
     raws.sort_by(|a, b| a.path.cmp(&b.path));
     let mut kept: Vec<Raw> = Vec::with_capacity(raws.len());
     for r in raws {
@@ -3032,7 +3093,7 @@ fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Optio
     });
     trace(&started, "index");
     warnings.extend(blocked_warnings());
-    let mut report = build_report(cfg, cat, raws, projects, &procs_list, roots, warnings, started);
+    let mut report = build_report(cfg, cat, raws, projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report");
     report.warnings.retain(|w| !w.is_empty());
     Some(report)
