@@ -271,10 +271,16 @@ fn agent_conflict() -> Option<String> {
     throwaway.then(|| "config lives in a temporary folder; launchd agent not touched".into())
 }
 
+/// Where launchd is missing (Linux), schedules run only from the user's own scheduler.
+pub const NO_LAUNCHD: &str = "poo installs its scheduler with launchd, which this system does not have; schedules are saved, and run when `poo schedule tick` runs: call it every 15 minutes from cron or a systemd user timer";
+
 /// Installs (or refreshes) the launchd agent that runs `poo schedule tick`.
 pub fn install_agent() -> Result<PathBuf> {
     if crate::clean::read_only() {
         bail!("POO_READ_ONLY set: the launchd agent was not installed");
+    }
+    if !cfg!(target_os = "macos") {
+        bail!("{}", NO_LAUNCHD);
     }
     let bin = std::fs::canonicalize(std::env::current_exe()?)?;
     let log = state_dir().join("scheduler.log");
@@ -340,6 +346,9 @@ pub fn sync_agent(cfg: &Config) -> Result<Option<String>> {
     }
     if std::env::var_os("POO_NO_LAUNCHD").is_some() {
         return Ok(Some("POO_NO_LAUNCHD set; launchd agent not touched".into()));
+    }
+    if !cfg!(target_os = "macos") {
+        return Ok(cfg.schedule.iter().any(|s| s.enabled).then(|| NO_LAUNCHD.to_string()));
     }
     if let Some(why) = agent_conflict() {
         return Ok(Some(why));
