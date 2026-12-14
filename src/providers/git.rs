@@ -204,6 +204,55 @@ pub fn git_dir(checkout: &Path) -> Option<PathBuf> {
     Some(if p.is_absolute() { p } else { checkout.join(p) })
 }
 
+/// A clean checkout can still hold a paused operation. Its state is private to this
+/// worktree, even when HEAD and all its files are identical to another checkout's.
+pub fn check_no_operation(checkout: &Path) -> Result<(), String> {
+    // No git folder of its own: nothing is paused here. Removal still checks that git lists
+    // the worktree, and refuses one it does not.
+    let Some(gd) = git_dir(checkout).filter(|d| d.is_dir()) else { return Ok(()) };
+    for (marker, operation) in [
+        ("BISECT_START", "bisect"),
+        ("rebase-merge", "rebase"),
+        ("rebase-apply/applying", "am"),
+        ("rebase-apply", "rebase"),
+        ("MERGE_HEAD", "merge"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("sequencer", "cherry-pick or revert"),
+    ] {
+        if gd.join(marker).try_exists().map_err(|e| format!("could not check git {}: {}", operation, e))? {
+            let operation = if marker == "sequencer" { sequence_name(&gd).unwrap_or(operation) } else { operation };
+            return Err(format!("git {} in progress; finish or abort it before removing this worktree", operation));
+        }
+    }
+    // A single cherry-pick -n can stop without CHERRY_PICK_HEAD. MERGE_MSG
+    // alone outlives conflict resolution, so also require unmerged index entries.
+    if gd.join("MERGE_MSG").try_exists().map_err(|e| format!("could not check git merge message: {}", e))? {
+        let conflicts = git(checkout, &["ls-files", "--unmerged"], 10).ok_or("could not check for unresolved git conflicts")?;
+        if !conflicts.is_empty() {
+            return Err("unresolved git conflicts (possibly a cherry-pick or revert); resolve them before removing this worktree".into());
+        }
+    }
+    Ok(())
+}
+
+// Between commits in a sequence there may be no CHERRY_PICK_HEAD or REVERT_HEAD.
+fn sequence_name(gd: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut todo = std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(gd.join("sequencer/todo")).ok()?;
+    if !todo.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut prefix = [0; 7];
+    todo.read_exact(&mut prefix).ok()?;
+    match &prefix {
+        b"revert " => Some("revert"),
+        _ if prefix.starts_with(b"pick ") => Some("cherry-pick"),
+        _ => None,
+    }
+}
+
 /// Last commit, checkout, merge or rebase in the checkout. The index is not used: any tool
 /// running `git status` rewrites it, so it says nothing about real work.
 pub fn last_activity(checkout: &Path) -> Option<i64> {

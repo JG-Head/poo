@@ -825,6 +825,15 @@ fn unreachable_head(item: &Item) -> Result<Option<String>, String> {
     Ok((!git::reachable(Path::new(repo), &head)).then_some(head))
 }
 
+/// A bisect, rebase, am, merge, cherry-pick or revert paused in the worktree lives in its own
+/// git folder, which removal deletes: asked now, since one can start after the scan.
+fn operation_check(wt: &Path, mode: RiskLevel) -> Result<(), String> {
+    match git::check_no_operation(wt) {
+        Err(e) if mode < RiskLevel::Danger => Err(format!("{} (needs --dangerously-include-protected, which loses it)", e)),
+        _ => Ok(()),
+    }
+}
+
 /// What a worktree holds now that removing it would lose for good, whatever the report said:
 /// checkouts inside it (a clone in vendor/, an agent's worktree, a submodule) go with it, and
 /// poo cannot stash or rescue their work. Refused below danger mode; warnings in it.
@@ -834,6 +843,7 @@ fn worktree_admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &
     // In use since the scan: an agent, editor or shell opened in it, or a commit, checkout
     // or rebase in the last scan.hot_minutes. Same level as the scan's risks.
     let wt = Path::new(&item.path);
+    operation_check(wt, mode)?;
     let present = procs::presence_inside(procs_list, wt);
     if !present.is_empty() {
         let e = format!("{} is open here; cleaning costs it a rebuild", present.join(", "));
@@ -1121,6 +1131,13 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     let staged = stage_ignored(wt, ignored.as_deref());
     // 5. Remove. What is left is committed, stashed, ignored or known build output, so
     // --force only skips git's refusal over untracked build folders.
+    // A bisect, rebase or merge paused since the clean began: nothing was removed yet.
+    if let Err(e) = operation_check(wt, mode) {
+        return match staged.map(|s| s.undo()) {
+            Some(Err(stuck)) => Err(format!("{}; {}", e, stuck)),
+            _ => Err(e),
+        };
+    }
     if let Err(e) = git_out(&repo, &["worktree", "remove", "--force", &registered]) {
         // git keeps deleting after an entry it cannot remove, and forgets the worktree: the
         // files the backup holds may be gone from it now, so the backup stays.
@@ -1352,6 +1369,10 @@ pub fn admit_static(item: &Item, cat: &Catalog, mode: RiskLevel, max_tier: Optio
         // purpose (--max-tier, an agent's autonomy tier, a schedule's cap) and holds in every mode.
         let lifts = limit.rank() >= Tier::Warm.rank();
         if item.tier.rank() > limit.rank() && (mode == RiskLevel::Standard || !lifts) {
+            // One that only the dangerous mode cleans says so now, not one flag at a time.
+            if let Some(r) = item.risks.iter().filter(|r| lifts && r.level > RiskLevel::Force).max_by_key(|r| r.level) {
+                return Err(format!("{} (needs {})", r.message, r.level.flag()));
+            }
             let what = match item.tier {
                 Tier::Hot if lifts => "in use right now".to_string(),
                 Tier::Review if lifts => "marked check first".to_string(),
