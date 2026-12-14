@@ -24,6 +24,7 @@ struct OverviewView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     summary(r)
                         .zIndex(1)
+                    DiskMapCard()
                     if r.items.allSatisfy(\.isReportOnly) {
                         ContentUnavailableView {
                             Label("No dev storage found", systemImage: "internaldrive")

@@ -424,6 +424,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<ProcsCmd>,
     },
+    /// What the rest of the disk holds: apps, app data, mail, photos, documents, caches and
+    /// macOS itself, measured by area. Read-only; takes a minute.
+    Disk {
+        /// Show the last measurement instead of measuring again.
+        #[arg(long)]
+        cached: bool,
+    },
     /// Check poo's setup and environment.
     Doctor,
     /// Empty leftovers from interrupted deletes.
@@ -2294,6 +2301,48 @@ fn real_main(cli: Cli) -> R {
                 }
             }
         },
+        Cmd::Disk { cached } => {
+            let m = if cached {
+                poo::diskmap::load()
+            } else {
+                if !out.json {
+                    eprintln!("Measuring the disk by area (read-only), this takes a minute...");
+                }
+                let r = poo::scan::load_report();
+                let m = poo::diskmap::measure(r.as_ref());
+                poo::diskmap::save(&m)?;
+                Some(m)
+            };
+            if out.json {
+                emit(&out, &json!({ "disk": m }));
+            } else if let Some(m) = m {
+                println!("{} used of {} ({} free)", bytes(m.used), bytes(m.total), bytes(m.free));
+                let sys: u64 = m.system.iter().map(|v| v.bytes).sum();
+                println!("  {:>9}  macOS ({})", bytes(sys), m.system.iter().map(|v| format!("{} {}", v.role, bytes(v.bytes))).collect::<Vec<_>>().join(", "));
+                for a in &m.areas {
+                    let mut notes = vec![];
+                    if a.tracked > 0 {
+                        notes.push(format!("poo tracks {}", bytes(a.tracked)));
+                    }
+                    if a.shared > 1_000_000_000 {
+                        notes.push(format!("{} shared with clones", bytes(a.shared)));
+                    }
+                    if a.partial {
+                        notes.push("partly unreadable without Full Disk Access".into());
+                    }
+                    println!("  {:>9}  {}{}", bytes(a.bytes), a.name, if notes.is_empty() { String::new() } else { format!("  ({})", notes.join(", ")) });
+                    for p in a.top.iter().take(3) {
+                        println!("  {:>9}      {}", bytes(p.bytes), tilde(std::path::Path::new(&p.path)));
+                    }
+                }
+                println!("  {:>9}  Not readable by poo (other users, protected system data, snapshots)", bytes(m.unmeasured));
+                if !m.skipped.is_empty() {
+                    println!("Skipped without Full Disk Access: {}", m.skipped.iter().map(|p| tilde(std::path::Path::new(p))).collect::<Vec<_>>().join(", "));
+                }
+            } else {
+                println!("Not measured yet: run `poo disk`.");
+            }
+        }
         Cmd::Doctor => {
             let (roots, detected) = ctx.cfg.effective_roots();
             let st = poo::agent::status();
@@ -2848,7 +2897,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
 /// `poo --help` lists commands by what you want to do instead of one long list. Every
 /// visible subcommand must appear in exactly one group (a test checks).
 const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "history"]),
+    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "disk", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
     ("Agents", &["mcp", "integration", "prompt", "ask", "advice", "hint"]),

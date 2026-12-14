@@ -1,6 +1,9 @@
 //! poo: find and safely free disk space eaten by dev builds, worktrees, caches,
 //! simulators and the rest. Every piece of knowledge lives in mods (`rules/core`).
 
+// The MCP tool list is one json! literal; it outgrew the default macro depth.
+#![recursion_limit = "256"]
+
 pub mod agent;
 pub mod advice;
 pub mod apps;
@@ -10,6 +13,7 @@ pub mod bulk;
 pub mod catalog;
 pub mod clean;
 pub mod config;
+pub mod diskmap;
 pub mod contrib;
 pub mod delete;
 pub mod fsevents;

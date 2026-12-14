@@ -101,6 +101,8 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "unused_apps", "description": "Apps in /Applications not opened for a while, with their size and what they keep in ~/Library (leftovers flagged data: saves, documents, libraries). Read-only: suggest them to the user, who uninstalls from Poo's Unused Apps or with `poo apps uninstall <path>` (moves to the Trash, keeps data unless asked).",
          "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 90, "description": "Unused for at least this many days"}}}},
+        {"name": "disk_map", "description": "What the rest of the disk holds, by area: apps, app data, app containers, mail, photos, documents, caches, Homebrew, macOS's own volumes and what poo can't read, with what poo tracks in each. Explains the space a scan doesn't (\"Other files\"). Returns the last measurement; measure: true measures again (read-only, about a minute).",
+         "inputSchema": {"type": "object", "properties": {"measure": {"type": "boolean", "default": false}}}},
         {"name": "history", "description": "What poo cleaned before, newest first.",
          "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 50}}}}
     ]);
@@ -127,6 +129,7 @@ fn meta(name: &str) -> (&'static str, bool) {
             "history" => ("Cleaning history", true),
             "processes" => ("Processes worth closing", true),
             "unused_apps" => ("Unused apps", true),
+            "disk_map" => ("What else is on the disk", true),
             "clean" => ("Clean items", false),
             "configure" => ("Change configuration", false),
             "schedules" => ("Scheduled cleanups", false),
@@ -262,6 +265,15 @@ fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
     let rescan = full || a.get("rescan").and_then(|v| v.as_bool()).unwrap_or(false);
     match name {
         "processes" => Ok(json!({"suggestions": crate::idle::suggest(std::time::Duration::from_millis(1000))})),
+        "disk_map" => {
+            let cached = crate::diskmap::load();
+            if a.get("measure").and_then(|v| v.as_bool()).unwrap_or(false) || cached.is_none() {
+                let m = crate::diskmap::measure(crate::scan::load_report().as_ref());
+                crate::diskmap::save(&m)?;
+                return Ok(json!({"disk": m}));
+            }
+            Ok(json!({"disk": cached}))
+        }
         "unused_apps" => {
             let days = a.get("days").and_then(|v| v.as_i64()).unwrap_or(90).max(0);
             Ok(json!({"apps": crate::apps::list(Some(days)), "days": days}))
