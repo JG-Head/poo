@@ -106,11 +106,18 @@ struct MenuBarView: View {
         .onAppear {
             store.live?.panelOpened()
             if showsMonitor || showsUsage { monitor.start() }
+            if showsUsage { ProcessAdvisor.shared.start() }
             if showsAI { AIUsageMonitor.shared.panelOpened() }
         }
-        .onDisappear { monitor.stop() }
+        .onDisappear {
+            monitor.stop()
+            ProcessAdvisor.shared.stop()
+        }
         .onChange(of: showsMonitor || showsUsage) { _, on in
             if on { monitor.start() } else { monitor.stop() }
+        }
+        .onChange(of: showsUsage) { _, on in
+            if on { ProcessAdvisor.shared.start() } else { ProcessAdvisor.shared.stop() }
         }
         .task {
             await store.loadLight()

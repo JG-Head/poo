@@ -124,11 +124,13 @@ poo schedule add nightly    routine cleanups (presets: nightly, quick, guard, we
 poo schedule ls | run <id> --dry-run | rm <id>
 poo rules ls --hits         rules that matched on this machine
 poo rules disable --tag <t> turn a whole pack off (also --group, --bucket, --stack)
+poo procs                   idle build daemons, dev servers left running, runaway loops
+poo procs quit <pid> --started <t>  stop one, after the user said yes
 ```
 
 MCP: `poo mcp` serves the same as tools (`overview`, `list_items`, `inspect`,
 `plan`, `clean`, `projects`, `catalog`, `configure`, `explain_path`,
-`setup_brief`, `schedules`, `backups`, `growth`, `history`). `catalog` without
+`setup_brief`, `schedules`, `backups`, `growth`, `processes`, `history`). `catalog` without
 arguments is a summary; pass `bucket`, `tag`, `stack`, `id` or `query` for full rules.
 `plan` and `clean` take a `mode` (safe, in-use, dangerous) and the same filters
 (`bucket`, `tier`, `project`, `min_size`); `clean {plan}` with the same filters takes

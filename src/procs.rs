@@ -649,7 +649,7 @@ const ENV_KEYS: &[&str] = &["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"];
 /// A process's arguments (argv[0] first) and the env vars in ENV_KEYS, or None when they
 /// cannot be read.
 #[cfg(target_os = "macos")]
-fn args_of(pid: i32) -> Option<(Vec<String>, Vec<(String, String)>)> {
+pub(crate) fn args_of(pid: i32) -> Option<(Vec<String>, Vec<(String, String)>)> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let ok = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };

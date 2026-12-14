@@ -319,6 +319,7 @@ struct UsageList: View {
                 .fixedSize()
             }
             .padding(.horizontal, 9)
+            ClosingSuggestions(advisor: ProcessAdvisor.shared, monitor: monitor)
             VStack(spacing: 1) {
                 if top.isEmpty {
                     Text(monitor.apps.isEmpty ? "Measuring…" : "Nothing busy right now")
