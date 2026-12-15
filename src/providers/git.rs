@@ -405,6 +405,15 @@ pub fn landed_on(repo: &Path, head: &str, targets: &[String], branch: Option<&st
     (!upstream.is_empty() && state.contains("gone")).then_some(Landed::Gone)
 }
 
+/// Whether `branch` was made and nothing was committed on it yet, by its reflog. Such a branch
+/// is an ancestor of the default branch too, but its work has not landed: it has not started.
+/// False when there is no reflog to tell.
+pub fn nothing_committed(repo: &Path, branch: &str) -> bool {
+    let Some(log) = git(repo, &["reflog", "show", "--format=%gs", &format!("refs/heads/{}", branch), "--"], 10) else { return false };
+    let work = |l: &str| ["commit", "cherry-pick", "revert", "am"].iter().any(|w| l.starts_with(w)) || (l.starts_with("merge") && !l.ends_with("Fast-forward"));
+    !log.trim().is_empty() && !log.lines().any(work)
+}
+
 /// A merged pull request for `branch`, through the GitHub CLI: (number, merged head sha).
 /// Outer None: gh could not answer (not installed, signed out, offline, not on GitHub).
 pub fn merged_pr(repo: &Path, branch: &str) -> Option<Option<(u64, String)>> {

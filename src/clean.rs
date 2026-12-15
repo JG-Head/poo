@@ -836,6 +836,13 @@ fn worktree_admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &
         }
         warnings.push(format!("agent-active: {}", e));
     }
+    // A chat open in Orca resumes here, with or without a process of its agent.
+    if let Some(e) = crate::orca::read().holds(wt) {
+        if mode < RiskLevel::Force {
+            return Err(format!("{} (needs --include-in-use)", e));
+        }
+        warnings.push(format!("agent-active: {}", e));
+    }
     // Its agent's poo.json as it is now: one written after the scan still counts.
     if let Some(h) = crate::hints::checkout_hint(wt) {
         let held: Vec<String> = h.keep_paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).map(|p| p.strip_prefix(wt).unwrap_or(p).display().to_string()).collect();

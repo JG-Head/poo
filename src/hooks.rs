@@ -349,7 +349,11 @@ pub fn agent_done(agent: &str, cwd: Option<String>, detached: bool) -> Result<()
     // the default branch itself, which is always landed.
     let is_landed = || {
         let head = crate::providers::git::git(&wt, &["rev-parse", "HEAD"], 5).unwrap_or_default();
-        !head.trim().is_empty() && crate::providers::git::is_merged(&repo, head.trim(), &default)
+        // A branch with nothing committed on it is where the agent is still working.
+        let branch = crate::providers::git::git(&wt, &["symbolic-ref", "--quiet", "--short", "HEAD"], 5).unwrap_or_default();
+        !head.trim().is_empty()
+            && crate::providers::git::is_merged(&repo, head.trim(), &default)
+            && (branch.trim().is_empty() || !crate::providers::git::nothing_committed(&repo, branch.trim()))
     };
     // Codex fires Stop after every turn, so only landed work is cleaned for it.
     let allowed = |landed: bool| landed || (mode == "always" && agent == "claude");
@@ -394,7 +398,11 @@ pub fn agent_done(agent: &str, cwd: Option<String>, detached: bool) -> Result<()
         .filter(|i| i.path.starts_with(&prefix) || (i.path == wt.to_string_lossy() && i.action.kind == ActionKind::WorktreeRemove))
         .filter(|i| {
             if i.action.kind == ActionKind::WorktreeRemove {
-                ctx.cfg.hooks.remove_landed_worktrees && landed && !i.risks.iter().any(|r| r.tag == "dirty")
+                // The turn ended, but its chat may still be open in Orca.
+                ctx.cfg.hooks.remove_landed_worktrees
+                    && landed
+                    && !i.risks.iter().any(|r| r.tag == "dirty")
+                    && crate::orca::read().holds(&wt).is_none()
             } else {
                 i.bucket != "other" && i.tier != crate::model::Tier::Protected
             }
