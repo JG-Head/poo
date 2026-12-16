@@ -91,10 +91,10 @@ struct AIUsageSection: View {
     }
 
     /// "3h 20m", "6d 13h": time left at a glance.
-    static func countdown(to date: Date, now: Date = Date()) -> String {
+    static func countdown(to date: Date, now: Date = Date(), units count: Int = 2) -> String {
         let s = max(date.timeIntervalSince(now), 60)
         let units: Set<Duration.UnitsFormatStyle.Unit> = s >= 86_400 ? [.days, .hours] : s >= 3600 ? [.hours, .minutes] : [.minutes]
-        return Duration.seconds(s).formatted(.units(allowed: units, width: .narrow, maximumUnitCount: 2))
+        return Duration.seconds(s).formatted(.units(allowed: units, width: .narrow, maximumUnitCount: count))
     }
 
     /// 4.8M, 1.6B: token counts at a glance.
@@ -172,21 +172,11 @@ struct AIWindowBar: View {
         let expected = window.expectedPercent(now: now)
         let runsOut = window.runsOut(now: now)
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(verbatim: shortLabel).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                if let r = window.resetAt {
-                    Text(verbatim: AIUsageSection.countdown(to: r, now: now))
-                        .foregroundStyle(runsOut != nil || f >= 1 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.tertiary))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                Spacer(minLength: 2)
-                Text(verbatim: "\(Int(window.usedPercent.rounded()))%")
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(f >= 0.9 ? Color.red : f >= 0.75 ? Color.orange : Color.primary)
+            // A long name ("Claude/GPT 7d") keeps its end, which tells the two windows apart: the
+            // countdown drops to one unit first. The tooltip has both in full.
+            ViewThatFits(in: .horizontal) {
+                title(now: now, late: runsOut != nil || f >= 1, units: 2)
+                title(now: now, late: runsOut != nil || f >= 1, units: 1)
             }
             .textStyle(.caption)
             GeometryReader { g in
@@ -208,6 +198,26 @@ struct AIWindowBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)
         .accessibilityValue(help(now: now, expected: expected, runsOut: runsOut))
+    }
+
+    private func title(now: Date, late: Bool, units: Int) -> some View {
+        let f = window.usedPercent / 100
+        return HStack(spacing: 4) {
+            Text(verbatim: shortLabel).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            if let r = window.resetAt {
+                Text(verbatim: AIUsageSection.countdown(to: r, now: now, units: units))
+                    .foregroundStyle(late ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.tertiary))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            Spacer(minLength: 2)
+            Text(verbatim: "\(Int(window.usedPercent.rounded()))%")
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(f >= 0.9 ? Color.red : f >= 0.75 ? Color.orange : Color.primary)
+        }
     }
 
     /// Session and weekly windows by name; anything else by CodexBar's label, shortened.
@@ -246,26 +256,80 @@ struct AIWindowBar: View {
     }
 }
 
-/// The 5-hour AI limits together, for the ring next to memory and CPU: how much of them is used
-/// on average, and each one in the tooltip.
-struct AIFiveHour {
-    var average: Double
-    var help: String
+/// Which AI account to keep working with, for the ring next to memory and CPU: the one whose
+/// tightest limit has the most room. The week counts as much as the 5 hours, since a spent week
+/// leaves the 5-hour limit reading 0%. With everything spent, the one that comes back first.
+struct AIHeadroom {
+    /// A 5-hour limit and the weekly limits that apply to the same models.
+    struct Limit {
+        var account: AIAccountUsage
+        var fiveHour: AIWindowUsage
+        var weeks: [AIWindowUsage]
+        /// The models it covers, when the account has one limit per group ("Gemini").
+        var pool: String
 
-    init?(_ accounts: [AIAccountUsage], now: Date = Date()) {
-        let rows = accounts.flatMap { a in a.windows.filter(\.isFiveHour).map { (a, $0) } }
-        guard !rows.isEmpty else { return nil }
-        average = rows.map(\.1.usedPercent).reduce(0, +) / Double(rows.count)
-        var lines = [String(localized: "Average use of your 5-hour AI limits")]
-        for (a, w) in rows.sorted(by: { $0.1.usedPercent > $1.1.usedPercent }) {
-            let name = a.windows.filter(\.isFiveHour).count > 1 ? "\(a.title) · \(w.label)" : a.title
-            let used = "\(Int(w.usedPercent.rounded()))%"
-            if let r = w.resetAt {
-                lines.append(String(localized: "\(name): \(used), resets in \(AIUsageSection.countdown(to: r, now: now))"))
-            } else {
-                lines.append(String(localized: "\(name): \(used)"))
+        var week: Double? { weeks.map(\.usedPercent).max() }
+        var used: Double { max(fiveHour.usedPercent, week ?? 0) }
+        var spent: Bool { used >= 100 }
+        /// When every spent window has reset; nil when nothing is spent or CodexBar has no date.
+        var backAt: Date? {
+            let out = ([fiveHour] + weeks).filter { $0.usedPercent >= 100 }.map(\.resetAt)
+            return out.contains(nil) ? nil : out.compactMap { $0 }.max()
+        }
+        var name: String { pool.isEmpty ? account.title : "\(account.title) · \(pool)" }
+    }
+
+    /// Most room first.
+    var limits: [Limit]
+    var best: Limit { limits[0] }
+    /// Short enough for the ring: the group of models, or the provider.
+    var label: String { best.pool.isEmpty ? best.account.providerName : best.pool }
+
+    init?(_ accounts: [AIAccountUsage]) {
+        limits = accounts.flatMap { a in
+            a.windows.filter(\.isFiveHour).map { five in
+                let pool = Self.pool(five)
+                let weeks = a.windows.filter { $0.isWeekly && ["", pool].contains(Self.pool($0)) }
+                return Limit(account: a, fiveHour: five, weeks: weeks, pool: pool)
             }
         }
-        help = lines.joined(separator: "\n")
+        guard !limits.isEmpty else { return nil }
+        limits.sort { a, b in
+            if a.spent, b.spent { return (a.backAt ?? .distantFuture) < (b.backAt ?? .distantFuture) }
+            return (a.used, a.fiveHour.usedPercent) < (b.used, b.fiveHour.usedPercent)
+        }
     }
+
+    /// "Claude/GPT weekly" is the Claude/GPT group; "Session" and "Weekly" cover the whole account.
+    private static func pool(_ w: AIWindowUsage) -> String {
+        for suffix in [" 5-hour", " weekly"] where w.label.lowercased().hasSuffix(suffix) {
+            return String(w.label.dropLast(suffix.count))
+        }
+        return ""
+    }
+
+    func help(now: Date = Date()) -> String {
+        var lines: [String]
+        if !best.spent {
+            lines = [String(localized: "Most room left: \(best.name). The ring shows its tightest limit.")]
+        } else if let back = best.backAt {
+            lines = [String(localized: "All these AI limits are used up. First back: \(best.name), in \(AIUsageSection.countdown(to: back, now: now))")]
+        } else {
+            lines = [String(localized: "All these AI limits are used up.")]
+        }
+        for l in limits {
+            let five = Self.percent(l.fiveHour.usedPercent)
+            let reset = l.fiveHour.resetAt.map { AIUsageSection.countdown(to: $0, now: now) }
+            switch (l.week.map(Self.percent), reset) {
+            case (let week?, let reset?):
+                lines.append(String(localized: "\(l.name): 5 hours \(five), resets in \(reset); week \(week)"))
+            case (let week?, nil): lines.append(String(localized: "\(l.name): 5 hours \(five); week \(week)"))
+            case (nil, let reset?): lines.append(String(localized: "\(l.name): \(five), resets in \(reset)"))
+            case (nil, nil): lines.append(String(localized: "\(l.name): \(five)"))
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func percent(_ p: Double) -> String { "\(Int(p.rounded()))%" }
 }

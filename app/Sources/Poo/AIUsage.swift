@@ -137,6 +137,7 @@ struct AIWindowUsage: Identifiable, Equatable {
     }
 
     var isFiveHour: Bool { period == 5 * 3600 }
+    var isWeekly: Bool { period == 7 * 86_400 }
 
     /// At this pace, when the window runs out before its reset; nil when it lasts.
     func runsOut(now: Date) -> Date? {

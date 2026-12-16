@@ -7,7 +7,7 @@ import SwiftUI
 /// Four rings: memory, CPU, GPU and battery.
 struct SystemGauges: View {
     var monitor: SystemMonitor
-    /// AI accounts, for a fifth ring with the 5-hour limits; nil leaves it out.
+    /// AI accounts, for a fifth ring with the one that has the most room; nil leaves it out.
     var ai: [AIAccountUsage]? = nil
 
     var body: some View {
@@ -30,9 +30,9 @@ struct SystemGauges: View {
                 RingGauge(label: SystemMonitor.Metric.energy.label, fraction: nil, value: "", symbol: "powerplug.fill",
                           help: String(localized: "On power adapter"))
             }
-            if let ai, let five = AIFiveHour(ai) {
-                RingGauge(label: String(localized: "AI 5h"), fraction: five.average / 100,
-                          value: Self.percent(five.average / 100), help: five.help)
+            if let ai, let room = AIHeadroom(ai) {
+                RingGauge(label: room.label, fraction: room.best.used / 100,
+                          value: Self.percent(room.best.used / 100), help: room.help())
             }
         }
         .frame(maxWidth: .infinity)

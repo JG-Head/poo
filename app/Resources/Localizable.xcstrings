@@ -4528,6 +4528,134 @@
         }
       }
     },
+    "%@: 5 hours %@, resets in %@; week %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 Stunden %2$@, Zurücksetzen in %3$@; Woche %4$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 horas %2$@, se reinicia en %3$@; semana %4$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : 5 heures %2$@, réinitialisation dans %3$@ ; semaine %4$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 ore %2$@, si ripristina tra %3$@; settimana %4$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5時間 %2$@、%3$@後にリセット、週 %4$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5시간 %2$@, %3$@ 후 초기화, 주간 %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 horas %2$@, redefine em %3$@; semana %4$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 часов %2$@, сброс через %3$@; неделя %4$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5 小时 %2$@，%3$@后重置；本周 %4$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5 小時 %2$@，%3$@後重置；本週 %4$@"
+          }
+        }
+      }
+    },
+    "%@: 5 hours %@; week %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 Stunden %2$@; Woche %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 horas %2$@; semana %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : 5 heures %2$@ ; semaine %3$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 ore %2$@; settimana %3$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5時間 %2$@、週 %3$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5시간 %2$@, 주간 %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 horas %2$@; semana %3$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: 5 часов %2$@; неделя %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5 小时 %2$@；本周 %3$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：5 小時 %2$@；本週 %3$@"
+          }
+        }
+      }
+    },
     "%@: reset credits expire %@": {
       "localizations": {
         "de": {
@@ -9821,70 +9949,6 @@
         }
       }
     },
-    "AI 5h": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "KI 5 h"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "IA 5h"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "IA 5 h"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "IA 5h"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI 5時間"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI 5시간"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "IA 5h"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ИИ 5 ч"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI 5 小时"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI 5 小時"
-          }
-        }
-      }
-    },
     "AI Limits": {
       "localizations": {
         "de": {
@@ -11737,6 +11801,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有項目"
+          }
+        }
+      }
+    },
+    "All these AI limits are used up.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle diese KI-Limits sind aufgebraucht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos estos límites de IA están agotados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes ces limites d’IA sont épuisées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti questi limiti IA sono esauriti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの AI 上限はすべて使い切りました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 AI 한도를 모두 사용했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos estes limites de IA foram esgotados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все эти лимиты ИИ исчерпаны."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些 AI 限额均已用完。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些 AI 限額皆已用完。"
+          }
+        }
+      }
+    },
+    "All these AI limits are used up. First back: %@, in %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle diese KI-Limits sind aufgebraucht. Zuerst wieder verfügbar: %1$@, in %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos estos límites de IA están agotados. El primero en volver: %1$@, en %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes ces limites d’IA sont épuisées. Première de retour : %1$@, dans %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti questi limiti IA sono esauriti. Il primo a tornare: %1$@, tra %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの AI 上限はすべて使い切りました。最初に戻るのは %1$@（%2$@後）です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 AI 한도를 모두 사용했습니다. 가장 먼저 복구: %1$@, %2$@ 후"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos estes limites de IA foram esgotados. O primeiro a voltar: %1$@, em %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все эти лимиты ИИ исчерпаны. Первым вернётся: %1$@, через %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些 AI 限额均已用完。最先恢复：%1$@，%2$@后"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些 AI 限額皆已用完。最先恢復：%1$@，%2$@後"
           }
         }
       }
@@ -14169,70 +14361,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Poo 從「應用程式」檔案夾執行時才可使用。"
-          }
-        }
-      }
-    },
-    "Average use of your 5-hour AI limits": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Durchschnittliche Nutzung deiner 5-Stunden-KI-Limits"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uso medio de tus límites de IA de 5 horas"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisation moyenne de vos limites d’IA sur 5 heures"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilizzo medio dei tuoi limiti IA di 5 ore"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "5 時間の AI 上限の平均使用率"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "5시간 AI 한도의 평균 사용량"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uso médio dos seus limites de IA de 5 horas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Среднее использование 5-часовых лимитов ИИ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "5 小时 AI 限额的平均用量"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "5 小時 AI 限額的平均用量"
           }
         }
       }
@@ -34415,6 +34543,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "更多方案"
+          }
+        }
+      }
+    },
+    "Most room left: %@. The ring shows its tightest limit.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am meisten Spielraum: %@. Der Ring zeigt das knappste Limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con más margen: %@. El anillo muestra su límite más apretado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le plus de marge : %@. L’anneau affiche sa limite la plus serrée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più margine: %@. L’anello mostra il suo limite più vicino."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最も余裕があるのは %@ です。リングは最も上限に近い値を示します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여유가 가장 많은 계정: %@. 링은 가장 빠듯한 한도를 보여 줍니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com mais folga: %@. O anel mostra o limite mais apertado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Больше всего запаса: %@. Кольцо показывает самый близкий к исчерпанию лимит."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余量最多：%@。圆环显示其最紧张的限额。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "餘量最多：%@。圓環顯示其最吃緊的限額。"
           }
         }
       }
