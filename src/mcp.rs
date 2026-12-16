@@ -242,6 +242,23 @@ fn mode_from(a: &Value) -> RiskLevel {
 }
 
 fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
+    crate::scan::set_wait_budget(ctx.cfg.scan.mcp_wait_seconds);
+    ops::take_stale_note();
+    let mut v = call_tool(ctx, name, a)?;
+    // Answered from the last report while an update still runs: whatever the tool, say so.
+    if let Some(note) = ops::take_stale_note() {
+        if let Some(brief) = v.get("brief").and_then(|b| b.as_str()) {
+            v["brief"] = json!(format!("> {}\n\n{}", note, brief));
+        }
+        match v.get_mut("warnings").and_then(|w| w.as_array_mut()) {
+            Some(w) => w.insert(0, json!(note)),
+            None => v["warnings"] = json!([note]),
+        }
+    }
+    Ok(v)
+}
+
+fn call_tool(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
     let full = a.get("full").and_then(|v| v.as_bool()).unwrap_or(false);
     let rescan = full || a.get("rescan").and_then(|v| v.as_bool()).unwrap_or(false);
     match name {
@@ -319,9 +336,16 @@ fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
         "clean" => {
             let id_keys: Option<Vec<String>> =
                 a.get("ids").and_then(|v| v.as_array()).map(|ids| ids.iter().filter_map(|x| x.as_str().map(String::from)).collect());
-            let mut r = match &id_keys {
-                Some(keys) => ops::report_for_ids(ctx, keys, ScanOptions::default())?,
-                None => ops::report(ctx, false, ScanOptions::default())?,
+            let picked = match &id_keys {
+                Some(keys) => ops::report_for_ids(ctx, keys, ScanOptions::default()),
+                None => ops::report_current(ctx, ScanOptions::default()),
+            };
+            // Never from a report an update is still replacing: busy, like another clean.
+            let mut r = match picked {
+                Err(e) if e.is::<crate::scan::ScanBusy>() => {
+                    return Ok(json!({"status": "busy", "message": format!("{}; nothing was cleaned. Try again in a minute.", e)}));
+                }
+                r => r?,
             };
             let dry = a.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(true);
             let approved = a.get("approved_by_user").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -627,6 +651,8 @@ pub fn schedule_preview(ctx: &mut Ctx, x: &crate::config::Schedule) -> Result<Va
 fn error_json(msg: &str) -> Value {
     let (kind, hint) = if msg.starts_with("no item") || msg.starts_with("no items") {
         ("not_found", "ids come from overview, list_items or plan; inspect also takes an absolute path. Rescan with overview {rescan: true} if the disk changed.")
+    } else if msg.ends_with("is still running") {
+        ("busy", "there is no report to answer from until that scan saves one; ask again in a minute")
     } else if msg.starts_with("no schedule") {
         ("not_found", "schedules {action: list} shows the ids")
     } else if msg.contains("config.toml") {

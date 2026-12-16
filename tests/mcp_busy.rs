@@ -1,0 +1,141 @@
+//! An agent's call while another poo holds the scan lock: past `scan.mcp_wait_seconds` it
+//! answers from the last report and says how old it is, a clean refuses instead, and the
+//! answers are current again once the other scan lets go. Runs the real binary against a
+//! throwaway HOME, so nothing real is scanned or touched.
+#![cfg(target_os = "macos")]
+
+use poo::model::RuleKind;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::io::AsRawFd;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Session {
+    child: std::process::Child,
+    out: BufReader<std::process::ChildStdout>,
+    next: u64,
+}
+
+impl Session {
+    fn call(&mut self, name: &str, args: Value) -> Value {
+        self.next += 1;
+        let msg = json!({"jsonrpc": "2.0", "id": self.next, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        writeln!(self.child.stdin.as_mut().unwrap(), "{}", msg).unwrap();
+        let mut line = String::new();
+        self.out.read_line(&mut line).unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        v["result"].clone()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn poo(dir: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_poo"));
+    c.env("HOME", dir.join("home"))
+        .env("TMPDIR", dir.join("tmp"))
+        .env("POO_HOME", dir.join("poo"))
+        .env("POO_NO_UPDATE_CHECK", "1")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("POO_CONFIG_DIR")
+        .env_remove("POO_STATE_DIR");
+    c
+}
+
+fn stale_note(v: &Value) -> Option<String> {
+    v["structuredContent"]["warnings"].as_array()?.iter().filter_map(|w| w.as_str()).find(|w| w.contains("is still running")).map(String::from)
+}
+
+#[test]
+fn answers_from_the_last_report_while_another_scan_runs() {
+    let dir = std::env::temp_dir().join(format!("poo-mcp-busy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["home", "tmp", "poo/config", "root/app/src"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    let dir = std::fs::canonicalize(dir).unwrap();
+    std::fs::write(dir.join("root/app/Cargo.toml"), "[package]\n").unwrap();
+    let target = dir.join("root/app/target");
+    std::fs::create_dir_all(target.join("debug")).unwrap();
+    std::fs::write(target.join("debug/a.bin"), vec![7u8; 2_000_000]).unwrap();
+    // Providers shell out to simctl, Docker and Homebrew on the real machine: keep them off.
+    let cat = poo::catalog::load(&poo::config::Config::default());
+    let off: Vec<String> = cat.rules.iter().filter(|r| r.kind == RuleKind::Provider && !r.id.starts_with("git.")).map(|r| format!("{:?}", r.id)).collect();
+    std::fs::write(
+        dir.join("poo/config/config.toml"),
+        format!(
+            "roots = [{:?}]\ndisabled_rules = [{}]\n[scan]\nmin_item_bytes = 1000000\nfresh_seconds = 1\nmcp_wait_seconds = 1\n",
+            dir.join("root").to_string_lossy(),
+            off.join(", ")
+        ),
+    )
+    .unwrap();
+    let out = poo(&dir).args(["scan", "--json"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::thread::sleep(Duration::from_millis(1200));
+
+    // Another poo scans: an older one, which writes no name into the lock file, after a scan
+    // that crashed left its name there.
+    let gone = {
+        let mut c = Command::new("/usr/bin/true").spawn().unwrap();
+        c.wait().unwrap();
+        c.id()
+    };
+    let lock_path = dir.join("poo/state/scan.lock");
+    std::fs::write(&lock_path, format!("{} 1\n", gone)).unwrap();
+    let lock = std::fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+
+    let mut child = poo(&dir).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let out = BufReader::new(child.stdout.take().unwrap());
+    let mut s = Session { child, out, next: 0 };
+
+    let t = Instant::now();
+    let plan = s.call("plan", json!({"plan": "stale"}));
+    assert!(t.elapsed() >= Duration::from_secs(1), "answered before its wait was up");
+    assert_eq!(plan["isError"], false, "{}", plan);
+    let note = stale_note(&plan).unwrap_or_else(|| panic!("a plan from the last report must say so: {}", plan));
+    assert!(note.starts_with("another poo scan is still running"), "names the scan that crashed: {}", note);
+    assert!(note.contains("from the report poo saved") && note.contains("ago"), "{}", note);
+    assert!(!note.contains(&*dir.to_string_lossy()), "{}", note);
+
+    let overview = s.call("overview", json!({}));
+    assert_eq!(overview["isError"], false, "{}", overview);
+    assert!(stale_note(&overview).is_some(), "{}", overview);
+
+    // A clean never picks from it, by plan or with ids picked from it.
+    let listed = s.call("list_items", json!({}));
+    assert!(stale_note(&listed).is_some(), "{}", listed);
+    let ours = |i: &&Value| i["path"].as_str().is_some_and(|p| p.starts_with(&*dir.to_string_lossy()));
+    let ids: Vec<Value> = listed["structuredContent"]["items"].as_array().unwrap().iter().filter(ours).map(|i| i["id"].clone()).collect();
+    assert!(!ids.is_empty(), "{}", listed);
+    // Dry runs: the report is picked before dry_run matters, and a test never risks the disk.
+    for args in [json!({"plan": "stale"}), json!({"ids": ids})] {
+        let clean = s.call("clean", args);
+        assert_eq!(clean["structuredContent"]["status"], "busy", "{}", clean);
+        assert!(clean["structuredContent"]["message"].as_str().unwrap().contains("nothing was cleaned"), "{}", clean);
+    }
+    assert!(target.join("debug/a.bin").exists());
+
+    // The other scan lets go: the update that was waiting runs, and answers are current.
+    drop(lock);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let v = s.call("overview", json!({}));
+        assert_eq!(v["isError"], false, "{}", v);
+        if stale_note(&v).is_none() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still answering from the last report a minute after the lock was let go: {}", v);
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -3165,7 +3165,10 @@ thread_local! {
 
 impl Drop for ScanLock {
     fn drop(&mut self) {
-        if self.0.take().is_some() {
+        if let Some(f) = self.0.take() {
+            // The holder note goes while the lock is still held, so it never names a scan
+            // that finished (an older poo may take the lock next and write none).
+            let _ = f.set_len(0);
             HOLDING.with(|h| h.set(false));
         }
     }
@@ -3181,30 +3184,121 @@ pub enum ScanTurn {
 /// A scan stuck this long (it should not be: every step has a timeout) is not waited for.
 const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// Who holds the scan lock: the process and when its scan started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanHolder {
+    pub pid: u32,
+    pub since: i64,
+}
+
+/// A scan is still running: the lock stayed taken for the whole wait, or an MCP call stopped
+/// waiting for its update (`ops::report`).
+#[derive(Debug, Clone)]
+pub struct ScanBusy(pub Option<ScanHolder>);
+
+impl std::fmt::Display for ScanBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(h) => write!(f, "a scan poo process {} started {} ago is still running", h.pid, crate::util::ago_secs(now() - h.since)),
+            None => write!(f, "another poo scan is still running"),
+        }
+    }
+}
+
+impl std::error::Error for ScanBusy {}
+
+fn lock_path() -> PathBuf {
+    state_dir().join("scan.lock")
+}
+
+/// The scan holding the lock, as its holder wrote it, read without touching the lock. The
+/// note is cleared before the lock is let go, so it never names a scan that finished; one
+/// left by a process that crashed names a process that is gone and does not count. Older poo
+/// versions take turns on the same lock without writing a note: then nobody is named.
+pub fn scan_holder() -> Option<ScanHolder> {
+    holder_in(&lock_path())
+}
+
+fn holder_in(path: &Path) -> Option<ScanHolder> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut it = text.split_whitespace();
+    let h = ScanHolder { pid: it.next()?.parse().ok()?, since: it.next()?.parse().ok()? };
+    alive(h.pid).then_some(h)
+}
+
+fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// Whether a scan holds the lock now, in any poo process (this one included), without
+/// waiting. The shared lock it tries for an instant conflicts only with a scan's exclusive
+/// one, and a scan that finds the lock taken waits its turn rather than giving up.
+pub fn scan_running() -> bool {
+    use std::os::unix::io::AsRawFd;
+    let Ok(f) = std::fs::File::open(lock_path()) else { return false };
+    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 }
+}
+
+/// Takes the exclusive lock on `path`, waiting at most `wait`, and writes who holds it.
+/// Ok(None): the file cannot be opened, so there is nothing to take turns on. The bool says
+/// whether it had to wait.
+fn lock_in(path: &Path, wait: std::time::Duration) -> Result<Option<(std::fs::File, bool)>, ScanBusy> {
+    use std::io::{Seek, Write};
+    use std::os::unix::io::AsRawFd;
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path) else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    let mut waited = false;
+    while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        if started.elapsed() >= wait {
+            return Err(ScanBusy(holder_in(path)));
+        }
+        waited = true;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    if f.set_len(0).is_ok() && f.rewind().is_ok() {
+        let _ = writeln!(f, "{} {}", std::process::id(), now());
+    }
+    Ok(Some((f, waited)))
+}
+
+/// How long MCP calls wait for the report to update before answering from the one on disk
+/// (seconds; 0 waits as long as a scan may take). Set from `scan.mcp_wait_seconds`.
+static WAIT_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_wait_budget(secs: u64) {
+    WAIT_BUDGET.store(secs, Ordering::Relaxed);
+}
+
+pub fn wait_budget() -> Option<std::time::Duration> {
+    match WAIT_BUDGET.load(Ordering::Relaxed) {
+        0 => None,
+        n => Some(std::time::Duration::from_secs(n)),
+    }
+}
+
 /// Scans from the app, `poo watch`, schedule ticks and agents share index.json and
 /// report.json, so they take turns (`state/scan.lock`). With `reuse`, a report that another
 /// scan saved after this one asked serves instead of scanning again.
 pub fn scan_turn(reuse: bool) -> ScanTurn {
-    use std::os::unix::io::AsRawFd;
     if HOLDING.with(|h| h.get()) {
         return ScanTurn::Go(ScanLock(None));
     }
     let asked = now();
     let started = Instant::now();
-    let p = state_dir().join("scan.lock");
-    let _ = std::fs::create_dir_all(state_dir());
-    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&p) else {
-        return ScanTurn::Go(ScanLock(None));
-    };
-    let mut waited = false;
-    while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        if started.elapsed() > SCAN_WAIT {
+    let (f, waited) = match lock_in(&lock_path(), SCAN_WAIT) {
+        Ok(Some(l)) => l,
+        Ok(None) => return ScanTurn::Go(ScanLock(None)),
+        Err(_) => {
             trace(&started, "another scan holds the lock too long; scanning anyway");
             return ScanTurn::Go(ScanLock(None));
         }
-        waited = true;
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    };
     HOLDING.with(|h| h.set(true));
     let lock = ScanLock(Some(f));
     if waited {
@@ -3300,6 +3394,78 @@ mod threads_tests {
         assert_eq!(threads_for(Some(2), 5, Some(8), 14), 2);
         assert_eq!(threads_for(None, 5, Some(8), 14), 5);
         assert_eq!(threads_for(None, 0, Some(8), 14), 8);
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("poo-scan-lock-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A process id nobody has: a child that already exited and was reaped.
+    fn gone_pid() -> u32 {
+        let mut c = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        c.wait().unwrap();
+        c.id()
+    }
+
+    #[test]
+    fn a_second_scan_waits_for_the_first_then_gives_up_at_its_limit() {
+        let d = dir("busy");
+        let p = d.join("scan.lock");
+        let (first, waited) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        assert!(!waited);
+        let t = Instant::now();
+        let busy = lock_in(&p, Duration::from_millis(200)).unwrap_err();
+        assert!(t.elapsed() >= Duration::from_millis(200) && t.elapsed() < Duration::from_secs(5));
+        let who = busy.0.clone().expect("the file names the scan that holds it");
+        assert_eq!(who.pid, std::process::id());
+        assert!(busy.to_string().ends_with("is still running"), "{}", busy);
+        drop(first);
+        let (_second, waited) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        assert!(!waited);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_waiter_gets_the_lock_once_the_holder_lets_go() {
+        let d = dir("handoff");
+        let p = d.join("scan.lock");
+        let (first, _) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        let q = p.clone();
+        let waiter = std::thread::spawn(move || lock_in(&q, Duration::from_secs(60)).map(|l| l.is_some()));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!waiter.is_finished(), "took a lock that is held");
+        drop(first);
+        assert_eq!(waiter.join().unwrap().unwrap(), true);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_live_holder_is_named() {
+        let d = dir("stale");
+        let p = d.join("scan.lock");
+        // Left by a scan that crashed: nobody holds the lock, and the name is not believed.
+        std::fs::write(&p, format!("{} 1\n", gone_pid())).unwrap();
+        assert_eq!(holder_in(&p), None);
+        let (f, waited) = lock_in(&p, Duration::from_millis(50)).unwrap().unwrap();
+        assert!(!waited, "a lock nobody holds is taken at once, whatever the file says");
+        assert_eq!(holder_in(&p).map(|h| h.pid), Some(std::process::id()));
+        // Let go: the note goes first, so an older poo that takes the lock next (and writes
+        // none) is not mistaken for this scan.
+        HOLDING.with(|h| h.set(true));
+        drop(ScanLock(Some(f)));
+        assert!(!HOLDING.with(|h| h.get()));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
+        assert_eq!(holder_in(&p), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 

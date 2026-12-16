@@ -143,6 +143,8 @@ run refuses them until `approved_by_user`. `schedules` add/enable/run, `backups 
 and `configure` changes that loosen safety answer `needs_approval` with a preview the
 same way. Pass `approved_by_user: true` only after the user saw that exact preview and
 said yes.
+While a scan is still running, a tool answers from the last report and the first of its
+`warnings` says how old that is; `clean` then answers `busy` and cleans nothing.
 A clean returns as soon as folders are moved aside; `erasing_bytes` in its result is
 what a background erase is still freeing, so `disk_free_after` catches up seconds later.
 

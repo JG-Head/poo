@@ -35,29 +35,110 @@ impl Ctx {
 /// The current report. Reads reuse a report from the last few seconds, otherwise update
 /// it from the file-change journal (only what changed is measured again). A full walk
 /// happens on `rescan`, when the journal cannot help, or when the report is too old.
+///
+/// In an MCP server (`scan::wait_budget`), a call waits at most `scan.mcp_wait_seconds` for
+/// the update: a scan of hundreds of worktrees, or another poo's scan it takes turns with,
+/// must not leave an agent waiting for minutes. Past that the update goes on and the call
+/// answers from the last report, saying so (`take_stale_note`).
 pub fn report(ctx: &Ctx, rescan: bool, opts: ScanOptions) -> Result<Report> {
+    report_with(ctx, rescan, opts, true)
+}
+
+/// `report` for a clean to pick from: never the last report in place of an update that is
+/// still running. In an MCP server it gives up with `scan::ScanBusy` instead.
+pub fn report_current(ctx: &Ctx, opts: ScanOptions) -> Result<Report> {
+    report_with(ctx, false, opts, false)
+}
+
+fn report_with(ctx: &Ctx, rescan: bool, opts: ScanOptions, stale_ok: bool) -> Result<Report> {
     let cached = if rescan { None } else { scan::load_report().filter(|r| r.version == crate::VERSION) };
     if let Some(r) = &cached {
         if now() - r.scanned_at < ctx.cfg.scan.fresh_seconds as i64 {
             return Ok(cached.unwrap());
         }
     }
-    // One scan at a time; one that finished while this waited serves.
-    let _lock = match scan::scan_turn(scan::reusable(&opts)) {
+    match scan::wait_budget() {
+        Some(budget) if opts.on_progress.is_none() => bounded(ctx, cached, opts, budget, stale_ok),
+        _ => refresh(&ctx.cfg, &ctx.cat, cached, &opts),
+    }
+}
+
+/// Brings the report up to date: one scan at a time, and one that finished while this
+/// waited serves.
+fn refresh(cfg: &Config, cat: &Catalog, cached: Option<Report>, opts: &ScanOptions) -> Result<Report> {
+    let _lock = match scan::scan_turn(scan::reusable(opts)) {
         scan::ScanTurn::Done(r) => return Ok(r),
         scan::ScanTurn::Go(lock) => lock,
     };
     let r = if opts.full {
-        scan::scan(&ctx.cfg, &ctx.cat, &opts)
-    } else if let Some(r) = scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
+        scan::scan(cfg, cat, opts)
+    } else if let Some(r) = scan::scan_incremental(cfg, cat, opts) {
         r
     } else {
         match cached {
-            Some(r) if now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60 => return Ok(r),
-            _ => scan::scan(&ctx.cfg, &ctx.cat, &opts),
+            Some(r) if now() - r.scanned_at < cfg.scan.cache_minutes as i64 * 60 => return Ok(r),
+            _ => scan::scan(cfg, cat, opts),
         }
     };
     scan::save_report(&r)?;
+    Ok(r)
+}
+
+/// The update an MCP call stopped waiting for, still running on a thread of its own (it
+/// holds the scan lock, so no other scan starts). The next call waits for it, not a new one.
+static UPDATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<Result<Report>>>> = std::sync::Mutex::new(None);
+
+thread_local! {
+    static STALE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why the report this thread got last is not up to date: it is the last one saved, while an
+/// update still runs. An MCP answer built from it carries this. Taken once.
+pub fn take_stale_note() -> Option<String> {
+    STALE.with(|s| s.borrow_mut().take())
+}
+
+/// An update an MCP call stopped waiting for is still running in this process.
+fn update_running() -> bool {
+    let slot = UPDATE.lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_ref().is_some_and(|rx| matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)))
+}
+
+/// `refresh` on a thread of its own, waited for up to `budget`. Past it the update goes on
+/// and the call answers from the last report on disk with a note, or (for a clean, or before
+/// any report) fails with `scan::ScanBusy`.
+fn bounded(ctx: &Ctx, cached: Option<Report>, opts: ScanOptions, budget: std::time::Duration, stale_ok: bool) -> Result<Report> {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+    let running = UPDATE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // One that finished since saved its report, which this call found too old: not an answer.
+    // A full walk or partial scan is not served by a plain update either.
+    let rx = match running {
+        Some(rx) if scan::reusable(&opts) && matches!(rx.try_recv(), Err(TryRecvError::Empty)) => rx,
+        _ => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let cfg = ctx.cfg.clone();
+            let opts = ScanOptions { on_progress: None, ..opts };
+            std::thread::spawn(move || {
+                let cat = catalog::load(&cfg);
+                let _ = tx.send(refresh(&cfg, &cat, cached, &opts));
+            });
+            rx
+        }
+    };
+    match rx.recv_timeout(budget) {
+        Ok(r) => return r,
+        Err(RecvTimeoutError::Timeout) => *UPDATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx),
+        Err(RecvTimeoutError::Disconnected) => bail!("the report could not be updated"),
+    }
+    let busy = scan::ScanBusy(scan::scan_holder());
+    let last = if stale_ok { scan::load_report().filter(|r| r.version == crate::VERSION) } else { None };
+    let Some(r) = last else { return Err(busy.into()) };
+    let note = format!(
+        "{}, so this answer is from the report poo saved {} ago and may miss changes since; ask again in a minute",
+        busy,
+        crate::util::ago_secs(now() - r.scanned_at)
+    );
+    STALE.with(|s| *s.borrow_mut() = Some(note));
     Ok(r)
 }
 
@@ -69,6 +150,12 @@ pub fn report(ctx: &Ctx, rescan: bool, opts: ScanOptions) -> Result<Report> {
 /// file-change journal, which only measures what changed; when the journal cannot help, the
 /// cached one still serves. Missing ids or an old cache fall back to `report`.
 pub fn report_for_ids(ctx: &Ctx, keys: &[String], opts: ScanOptions) -> Result<Report> {
+    // An agent may have picked the ids from the last report while an update ran (`report`
+    // answered from it). Its clean waits for that update, or is busy: it never takes items as
+    // a report being replaced has them.
+    if scan::wait_budget().is_some() && (update_running() || scan::scan_running()) {
+        return report_current(ctx, opts);
+    }
     let cached = scan::load_report().filter(|r| {
         r.version == crate::VERSION
             && now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60
@@ -83,7 +170,7 @@ pub fn report_for_ids(ctx: &Ctx, keys: &[String], opts: ScanOptions) -> Result<R
             }
             None => Ok(r),
         },
-        None => report(ctx, false, opts),
+        None => report_current(ctx, opts),
     }
 }
 
