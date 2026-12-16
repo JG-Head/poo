@@ -461,6 +461,7 @@ warm_days = 7
 idle_days = 3
 pace = "default"               # relaxed doubles every window, eager halves
 threads = 0                    # scan threads; 0 is half the logical cores (POO_SCAN_THREADS overrides)
+low_priority = true            # `poo watch` scans yield CPU and disk to your work (macOS)
 
 [menubar]
 show = true                    # Poo.app follows these too, live

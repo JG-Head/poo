@@ -259,6 +259,55 @@ pub fn run_capture(cmd: &[&str], timeout_secs: u64) -> Option<String> {
     run_capture_bytes(cmd, timeout_secs).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
+/// Background scans running now: while there is one, what poo starts runs at background
+/// priority too.
+static BACKGROUND_SCANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held while a scan runs at background priority; the commands started meanwhile (git, gh,
+/// the providers' tools) run there too. Dropped, even by a panic, it stops.
+pub struct BackgroundChildren(());
+
+impl BackgroundChildren {
+    pub fn start() -> Self {
+        BACKGROUND_SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        BackgroundChildren(())
+    }
+}
+
+impl Drop for BackgroundChildren {
+    fn drop(&mut self) {
+        BACKGROUND_SCANS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Puts the calling thread at background priority: lowest CPU priority, the efficiency cores,
+/// throttled disk and network I/O (`PRIO_DARWIN_BG`). Only that thread: the interface and the
+/// rest of the process keep their priority. Does nothing off macOS.
+pub fn lower_thread_priority() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: setpriority takes plain integers; `who` 0 is the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
+    }
+}
+
+/// Puts a child that just started at background priority while a background scan runs. Set
+/// after the spawn, from here: a `pre_exec` hook would make every start a fork instead of a
+/// posix_spawn. A child does not take it from the thread that started it, but what the child
+/// starts afterwards does take it from the child.
+fn background_child(pid: u32) {
+    if BACKGROUND_SCANS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: setpriority takes plain integers; a child that already exited is just an error.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_PROCESS, pid as libc::id_t, libc::PRIO_DARWIN_BG);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = pid;
+}
+
 pub(crate) fn run_capture_bytes(cmd: &[&str], timeout_secs: u64) -> Option<Vec<u8>> {
     let mut command = std::process::Command::new(cmd.first()?);
     command.args(&cmd[1..]).env("PATH", tool_path(cmd.first()?));
@@ -291,6 +340,7 @@ fn run_reading(mut command: std::process::Command, timeout_secs: u64, stderr: bo
         .process_group(0)
         .spawn()
         .ok()?;
+    background_child(child.id());
     // Each pipe is read on its own thread, so a full one never blocks the child.
     fn read(mut r: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<Vec<u8>>> {
         let (tx, rx) = std::sync::mpsc::channel();

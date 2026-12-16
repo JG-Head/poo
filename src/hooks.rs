@@ -382,10 +382,11 @@ pub fn agent_done(agent: &str, cwd: Option<String>, detached: bool) -> Result<()
         return Ok(());
     }
     let wt = std::fs::canonicalize(&wt).unwrap_or(wt);
+    // Not at background priority, though nobody waits on it: it holds the clean lock.
     let report = crate::scan::scan(
         &ctx.cfg,
         &ctx.cat,
-        &ScanOptions { roots: Some(vec![wt.clone()]), no_providers: true, roots_only: true, full: false, on_progress: None },
+        &ScanOptions { roots: Some(vec![wt.clone()]), no_providers: true, roots_only: true, full: false, background: false, on_progress: None },
     );
     let prefix = format!("{}/", wt.to_string_lossy());
     let items: Vec<_> = report

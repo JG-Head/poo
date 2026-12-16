@@ -36,6 +36,11 @@ pub struct ScanOptions {
     pub roots_only: bool,
     /// Walk everything even when the index could update incrementally.
     pub full: bool,
+    /// Nobody is waiting on this scan (`poo watch`): with `scan.low_priority` it runs at
+    /// background priority and yields to the rest of the machine, several times slower while
+    /// a build runs. A scan someone asked for (the CLI, the app, an agent's MCP call) keeps
+    /// normal priority, and so does one that holds the clean lock (an agent hook).
+    pub background: bool,
     pub on_progress: Option<Box<dyn Fn(&Progress) + Send + Sync>>,
 }
 
@@ -610,20 +615,33 @@ fn threads_for(poo_env: Option<usize>, configured: usize, rayon_env: Option<usiz
     poo_env.or((configured > 0).then_some(configured)).or(rayon_env).unwrap_or((cores / 2).max(1))
 }
 
-/// Runs `f` in a pool of `scan_threads` threads instead of the global one. A scan that runs
-/// inside another one (a full walk after an incremental try) keeps the pool it is in.
-fn in_scan_pool<T: Send>(cfg: &Config, f: impl FnOnce() -> T + Send) -> T {
+/// Runs `f` in a pool of `scan_threads` threads instead of the global one. A scan nobody waits
+/// on (`ScanOptions::background`) runs its threads, and the commands it starts, at background
+/// priority when `scan.low_priority` is on; the thread that asked keeps its own. A scan that
+/// runs inside another one (a full walk after an incremental try) keeps the pool it is in.
+fn in_scan_pool<T: Send>(cfg: &Config, opts: &ScanOptions, f: impl FnOnce() -> T + Send) -> T {
     if rayon::current_thread_index().is_some() {
         return f();
     }
-    match rayon::ThreadPoolBuilder::new().num_threads(scan_threads(cfg)).thread_name(|i| format!("poo-scan-{i}")).build() {
+    let low = opts.background && cfg.scan.low_priority;
+    let _children = low.then(crate::util::BackgroundChildren::start);
+    let built = rayon::ThreadPoolBuilder::new()
+        .num_threads(scan_threads(cfg))
+        .thread_name(|i| format!("poo-scan-{i}"))
+        .start_handler(move |_| {
+            if low {
+                crate::util::lower_thread_priority();
+            }
+        })
+        .build();
+    match built {
         Ok(pool) => pool.install(f),
         Err(_) => f(),
     }
 }
 
 pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
-    in_scan_pool(cfg, || scan_walk(cfg, cat, opts))
+    in_scan_pool(cfg, opts, || scan_walk(cfg, cat, opts))
 }
 
 fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
@@ -2683,7 +2701,7 @@ pub fn nearest_known(p: &Path, known: &HashSet<PathBuf>) -> Option<PathBuf> {
 
 /// Rescans using the index and the FSEvents journal. None when a full scan is needed.
 pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<Report> {
-    in_scan_pool(cfg, || scan_incremental_in(cfg, cat, opts))
+    in_scan_pool(cfg, opts, || scan_incremental_in(cfg, cat, opts))
 }
 
 fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<Report> {
@@ -3226,6 +3244,43 @@ fn blocked_warnings() -> Vec<String> {
         ));
     }
     out
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod priority_tests {
+    use super::*;
+
+    fn background() -> bool {
+        // SAFETY: getpriority takes plain integers; who 0 is the calling thread.
+        unsafe { libc::getpriority(libc::PRIO_DARWIN_THREAD, 0) == 1 }
+    }
+
+    fn opts(background: bool) -> ScanOptions {
+        ScanOptions { background, ..Default::default() }
+    }
+
+    #[test]
+    fn only_scans_nobody_waits_on_run_in_the_background_and_never_the_caller() {
+        let mut cfg = Config::default();
+        assert!(cfg.scan.low_priority);
+        let workers = in_scan_pool(&cfg, &opts(true), || rayon::broadcast(|_| background()));
+        assert!(!workers.is_empty() && workers.iter().all(|b| *b));
+        assert!(!background());
+        // A scan someone waits on keeps its priority.
+        let workers = in_scan_pool(&cfg, &opts(false), || rayon::broadcast(|_| background()));
+        assert!(workers.iter().all(|b| !*b));
+        cfg.scan.low_priority = false;
+        let workers = in_scan_pool(&cfg, &opts(true), || rayon::broadcast(|_| background()));
+        assert!(workers.iter().all(|b| !*b));
+    }
+
+    #[test]
+    fn what_a_background_scan_starts_runs_in_the_background() {
+        // The child looks after a pause, once the priority set right after its spawn is in place;
+        // 4 is the scheduling priority of background work.
+        let pri = || crate::util::run_capture(&["/bin/sh", "-c", "sleep 0.3; ps -o pri= -p $$"], 10).map(|s| s.trim().to_string());
+        assert_eq!(in_scan_pool(&Config::default(), &opts(true), pri).as_deref(), Some("4"));
+    }
 }
 
 #[cfg(test)]

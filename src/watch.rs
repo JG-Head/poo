@@ -117,9 +117,11 @@ fn update(ctx: &Ctx, o: &WatchOptions, _changed: usize) -> HashSet<PathBuf> {
     let (r, incremental, lock) = match scan::scan_turn(true) {
         scan::ScanTurn::Done(r) => (r, true, None),
         scan::ScanTurn::Go(lock) => {
-            let (r, incremental) = match scan::scan_incremental(&ctx.cfg, &ctx.cat, &ScanOptions::default()) {
+            // Nobody waits on these: they follow what changes, at background priority.
+            let opts = ScanOptions { background: true, ..Default::default() };
+            let (r, incremental) = match scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
                 Some(r) => (r, true),
-                None => (scan::scan(&ctx.cfg, &ctx.cat, &ScanOptions::default()), false),
+                None => (scan::scan(&ctx.cfg, &ctx.cat, &opts), false),
             };
             if let Err(e) = scan::save_report(&r) {
                 emit(o.json, json!({"event": "error", "message": e.to_string()}), &format!("could not save the report: {}", e));

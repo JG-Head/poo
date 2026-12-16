@@ -97,6 +97,9 @@ pub struct ScanConfig {
     pub pr_lookup: bool,
     /// Threads a scan uses; 0 is half the logical cores (at least 1). POO_SCAN_THREADS wins.
     pub threads: usize,
+    /// Run the scans nobody waits on (`poo watch`, which the app runs while its window is open)
+    /// at background CPU and disk priority (macOS), so they yield to what you are doing.
+    pub low_priority: bool,
     /// relaxed | default | eager: scales every warm and idle window (x2, x1, x0.5).
     pub pace: Pace,
     /// Anything used this recently (minutes) is active now: no plan cleans it.
@@ -139,6 +142,7 @@ impl Default for ScanConfig {
             worktree_idle_hours: 4,
             pr_lookup: true,
             threads: 0,
+            low_priority: true,
             pace: Pace::Default,
             hot_minutes: 60,
         }
@@ -442,6 +446,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("scan.landed_idle_hours", "Builds of worktrees whose work landed (merged, squash-merged, rebased, PR merged) go unused after this many hours (default 1)."),
     ("scan.worktree_idle_hours", "Builds of agent worktrees nobody has open go idle after this many hours (default 4)."),
     ("scan.threads", "Threads a scan uses (default 0: half the logical cores, at least 1). POO_SCAN_THREADS overrides it for one run; RAYON_NUM_THREADS applies only when this is 0."),
+    ("scan.low_priority", "Run the scans nobody waits on (`poo watch`, which the app runs while its window is open), and the git they start, at background CPU and disk priority so they yield to your work (default on; macOS). Scans you or an agent ask for keep normal priority; schedules run in the background anyway."),
     ("scan.pr_lookup", "Ask GitHub through `gh` whether a worktree's pull request merged (default on; answers cached)."),
     ("scan.max_depth / scan.exclude / scan.min_item_bytes / scan.fresh_seconds / scan.cache_minutes", "How deep and where poo walks, the smallest item shown, how long a report is reused before it updates from the file-change journal, and how long it is reused when a full walk would be needed."),
     ("backup.config_files", "Copy small ignored files (.env, Local.xcconfig) before removing a worktree (default on)."),
