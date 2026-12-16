@@ -54,9 +54,11 @@ struct PooApp: App {
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
             }
             CommandGroup(before: .toolbar) {
-                Button("Refresh") { Task { await store.scan() } }
+                Button("Refresh") {
+                    if nav.section == .map { nav.mapRefreshes += 1 } else { Task { await store.scan() } }
+                }
                     .keyboardShortcut("r")
-                    .disabled(store.scanning)
+                    .disabled(store.scanning && nav.section != .map)
                 Button("Rescan Everything") { Task { await store.scan(full: true) } }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(store.scanning)
@@ -85,7 +87,7 @@ struct PooApp: App {
             CommandGroup(before: .sidebar) {
                 ForEach(Array(Navigation.menuSections.enumerated()), id: \.offset) { idx, s in
                     Button(s.title) { go(s.section) }
-                        .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")))
+                        .keyboardShortcut(Navigation.shortcut(idx))
                 }
                 Divider()
                 Button(nav.inspector ? "Hide Inspector" : "Show Inspector") {
@@ -217,6 +219,7 @@ final class Navigation {
 
     enum Section: Hashable {
         case overview
+        case map
         case browse
         case projects
         case worktrees
@@ -228,9 +231,20 @@ final class Navigation {
         case bucket(String)
     }
 
-    /// The fixed sidebar sections, in order, with ⌘1… in the View menu.
+    /// Counts ⌘R on the Disk Map, which measures the level on screen instead of scanning.
+    var mapRefreshes = 0
+
+    /// ⌘1… for the fixed sections. The Disk Map has none: there are more sections than digits,
+    /// and ⌘0 is the text's actual size.
+    static func shortcut(_ index: Int) -> KeyboardShortcut? {
+        let numbered = menuSections.filter { $0.section != .map }.map(\.section)
+        return numbered.firstIndex(of: menuSections[index].section).map { KeyboardShortcut(KeyEquivalent(Character("\($0 + 1)"))) }
+    }
+
+    /// The fixed sidebar sections, in order.
     static let menuSections: [(title: String, symbol: String, section: Section)] = [
         (String(localized: "Overview"), "gauge.with.dots.needle.33percent", .overview),
+        (String(localized: "Disk Map"), "rectangle.split.2x2", .map),
         (String(localized: "Browse"), "list.bullet.indent", .browse),
         (String(localized: "Projects"), "folder", .projects),
         (String(localized: "Worktrees"), "arrow.triangle.branch", .worktrees),

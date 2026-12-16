@@ -446,6 +446,12 @@ enum Cmd {
         /// Show the last measurement instead of measuring again.
         #[arg(long)]
         cached: bool,
+        /// Measure the immediate contents of this disk area.
+        #[arg(long, conflicts_with_all = ["cached", "path"])]
+        area: Option<String>,
+        /// Measure the immediate contents of an absolute folder (or ~).
+        #[arg(long, conflicts_with = "cached")]
+        path: Option<String>,
     },
     /// Check poo's setup and environment.
     Doctor,
@@ -2424,7 +2430,32 @@ fn real_main(cli: Cli) -> R {
                 }
             }
         },
-        Cmd::Disk { cached } => {
+        Cmd::Disk { cached, area, path } => {
+            if area.is_some() || path.is_some() {
+                let report = poo::scan::load_report();
+                let folder = if let Some(id) = &area {
+                    poo::diskmap::drill_area(id, report.as_ref())
+                } else {
+                    poo::diskmap::drill_path(&poo::util::expand(path.as_deref().unwrap()), report.as_ref())
+                }.map_err(|e| CliError::new("disk", 1, e.to_string()))?;
+                if out.json {
+                    emit(&out, &json!({ "folder": folder }));
+                } else {
+                    let label = folder.path.as_deref().or(area.as_deref()).unwrap_or_default();
+                    let note = if folder.partial { " (partly unreadable)" } else { "" };
+                    println!("{label}: {}{note}", bytes(folder.bytes));
+                    for child in folder.children.iter().take(12) {
+                        println!("  {:>9}  {}", bytes(child.bytes), tilde(std::path::Path::new(&child.path)));
+                    }
+                    let shown: u64 = folder.children.iter().take(12).map(|child| child.bytes).sum();
+                    let other = folder.other_count + folder.children.len().saturating_sub(12);
+                    if folder.bytes > shown || other > 0 {
+                        let detail = if other > 0 { format!(" ({})", poo::util::plural(other as u64, "item")) } else { String::new() };
+                        println!("  {:>9}  Other{detail}", bytes(folder.bytes - shown));
+                    }
+                }
+                return Ok(());
+            }
             let m = if cached {
                 poo::diskmap::load()
             } else {

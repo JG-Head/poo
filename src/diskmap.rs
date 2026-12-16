@@ -4,12 +4,13 @@
 //! folders, with the same walker (and the same care for protected folders) as a scan.
 
 use crate::config::state_dir;
-use crate::fsutil::SizeCtx;
+use crate::fsutil::{self, SizeCtx};
 use crate::model::Report;
 use crate::util::{home, now};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Part {
@@ -94,6 +95,9 @@ fn named_areas(h: &Path) -> Vec<(&'static str, &'static str, Vec<PathBuf>)> {
 
 /// Children of `dir` not in `taken`, as paths.
 fn rest_of(dir: &Path, taken: &HashSet<PathBuf>) -> Vec<PathBuf> {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) || !fsutil::readable_without_blocking(dir) {
+        return vec![];
+    }
     std::fs::read_dir(dir)
         .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| !taken.contains(p)).collect())
         .unwrap_or_default()
@@ -112,13 +116,126 @@ pub fn areas(h: &Path) -> Vec<(String, String, Vec<PathBuf>, bool)> {
 /// Bytes of the last scan's items under any of `paths` (items' own bytes are disjoint).
 fn tracked(r: Option<&Report>, paths: &[PathBuf]) -> u64 {
     let Some(r) = r else { return 0 };
-    let roots: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
     r.items
         .iter()
         .filter(|i| !i.path.contains("://"))
-        .filter(|i| roots.iter().any(|root| i.path == *root || i.path.strip_prefix(root.as_str()).is_some_and(|rest| rest.starts_with('/'))))
+        .filter(|i| paths.iter().any(|root| Path::new(&i.path).starts_with(root)))
         .map(|i| i.bytes)
         .sum()
+}
+
+#[derive(Debug, Serialize)]
+pub struct FolderChild {
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub tracked: u64,
+    pub dir: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Folder {
+    pub path: Option<String>,
+    pub bytes: u64,
+    pub shared: u64,
+    pub tracked: u64,
+    pub partial: bool,
+    pub children: Vec<FolderChild>,
+    pub other_bytes: u64,
+    pub other_count: usize,
+}
+
+pub fn drill_area(id: &str, report: Option<&Report>) -> anyhow::Result<Folder> {
+    let (_, _, paths, rest) = areas(&home()).into_iter()
+        .find(|(area, _, _, _)| area == id)
+        .ok_or_else(|| anyhow::anyhow!("unknown disk area `{id}`"))?;
+    Ok(measure_folder(None, &paths, rest, report))
+}
+
+pub fn drill_path(path: &Path, report: Option<&Report>) -> anyhow::Result<Folder> {
+    anyhow::ensure!(path.is_absolute(), "disk path must be an absolute folder");
+    anyhow::ensure!(!path.components().any(|c| c == Component::ParentDir), "disk path cannot contain '..'");
+    let mut resolved = PathBuf::new();
+    for component in path.components() {
+        resolved.push(component.as_os_str());
+        let md = std::fs::symlink_metadata(&resolved)
+            .map_err(|e| anyhow::anyhow!("{}: {e}", resolved.display()))?;
+        anyhow::ensure!(md.is_dir(), "{} is not a folder", resolved.display());
+        // Use the on-disk spelling before checking the privacy guard on case-insensitive disks.
+        resolved = resolved.canonicalize()?;
+        if let Ok(relative) = resolved.strip_prefix("/System/Volumes/Data") {
+            if !relative.as_os_str().is_empty() {
+                let primary = Path::new("/").join(relative);
+                if std::fs::symlink_metadata(&primary).is_ok_and(|m| m.dev() == md.dev() && m.ino() == md.ino()) {
+                    resolved = primary;
+                }
+            }
+        }
+        if !fsutil::readable_without_blocking(&resolved) {
+            // The guard covers the whole branch, including descendants of this folder.
+            let mut folder = measure_folder(Some(path), &[], false, report);
+            folder.partial = true;
+            return Ok(folder);
+        }
+    }
+    Ok(measure_folder(Some(&resolved), std::slice::from_ref(&resolved), false, report))
+}
+
+fn measure_folder(path: Option<&Path>, paths: &[PathBuf], rest: bool, report: Option<&Report>) -> Folder {
+    let ctx = SizeCtx::default();
+    let alternate_home = Path::new("/System/Volumes/Data").join(home().strip_prefix("/").unwrap_or(Path::new("")));
+    let skip_alias = paths.iter().any(|p| p.starts_with("/System/Volumes/Data") && alternate_home.starts_with(p));
+    let exclude = if skip_alias { HashSet::from([alternate_home]) } else { HashSet::new() };
+    let (mut bytes, mut frees) = (0, 0);
+    let mut children = Vec::new();
+    for p in paths {
+        let Ok(md) = std::fs::symlink_metadata(p) else { continue };
+        if rest {
+            let Some((s, _)) = ctx.size_path(p, &exclude) else { continue };
+            bytes += s.bytes;
+            frees += s.frees;
+            children.push((p.clone(), s.bytes, md.is_dir()));
+        } else if md.is_dir() {
+            let entries = fsutil::read_entries(p);
+            let (s, parts) = ctx.size_entries(&entries, md.dev(), &exclude);
+            bytes += s.bytes + md.blocks() * 512;
+            frees += s.frees + md.blocks() * 512;
+            let types: HashMap<_, _> = entries.iter().map(|e| (e.name.as_str(), e.is_dir && !e.is_symlink)).collect();
+            children.extend(parts.into_iter().map(|c| {
+                let dir = types.get(c.name.as_str()).copied().unwrap_or(false);
+                (p.join(c.name), c.bytes, dir)
+            }));
+        }
+    }
+    children.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let other_count = children.len().saturating_sub(60);
+    children.truncate(60);
+    let other_bytes = bytes - children.iter().map(|(_, b, _)| b).sum::<u64>();
+    let children = children.into_iter().map(|(path, bytes, dir)| FolderChild {
+        name: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+        tracked: tracked(report, std::slice::from_ref(&path)).min(bytes),
+        path: path.to_string_lossy().into_owned(),
+        bytes,
+        dir,
+    }).collect();
+    Folder {
+        path: path.map(|p| p.to_string_lossy().into_owned()),
+        bytes,
+        shared: bytes.saturating_sub(frees),
+        tracked: tracked(report, paths).min(bytes),
+        partial: skip_alias || partly_readable(paths, &skipped_folders()),
+        children,
+        other_bytes,
+        other_count,
+    }
+}
+
+fn skipped_folders() -> Vec<PathBuf> {
+    fsutil::held_back_folders().into_iter().chain(fsutil::blocked_folders()).collect()
+}
+
+fn partly_readable(paths: &[PathBuf], skipped: &[PathBuf]) -> bool {
+    skipped.iter().any(|s| paths.iter().any(|p| s.starts_with(p) || p.starts_with(s)))
 }
 
 fn measure_area(ctx: &SizeCtx, paths: &[PathBuf], rest: bool) -> (u64, u64, Vec<Part>) {
@@ -152,7 +269,7 @@ pub fn measure(report: Option<&Report>) -> DiskMap {
         handles.into_iter().map(|(i, h)| (i, h.join().unwrap_or_default())).collect()
     });
     measured.sort_by_key(|(i, _)| *i);
-    let skipped: Vec<PathBuf> = crate::fsutil::held_back_folders().into_iter().chain(crate::fsutil::blocked_folders()).collect();
+    let skipped = skipped_folders();
     let mut areas: Vec<Area> = list
         .iter()
         .zip(measured)
@@ -163,7 +280,7 @@ pub fn measure(report: Option<&Report>) -> DiskMap {
             shared,
             tracked: tracked(report, paths).min(bytes),
             top,
-            partial: skipped.iter().any(|s| paths.iter().any(|p| s.starts_with(p) || p.starts_with(s))),
+            partial: partly_readable(paths, &skipped),
         })
         .filter(|a| a.bytes > 0 || a.partial)
         .collect();
@@ -258,6 +375,46 @@ mod tests {
         home.sort();
         assert_eq!(home, vec![tmp.join(".cache"), tmp.join("dev")]);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn drill_down_accounts_for_blocks_and_caps_children() {
+        let tmp = std::env::temp_dir().canonicalize().unwrap()
+            .join(format!("poo-diskmap-folder-{}", std::process::id()));
+        let folder = tmp.join("folder");
+        let target = tmp.join("outside");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("large"), vec![1; 1024 * 1024]).unwrap();
+        std::fs::create_dir(folder.join("nested")).unwrap();
+        std::fs::write(folder.join("nested/file"), vec![1; 32768]).unwrap();
+        std::os::unix::fs::symlink(&target, folder.join("link")).unwrap();
+
+        let small = drill_path(&folder, None).unwrap();
+        let link = small.children.iter().find(|c| c.name == "link").unwrap();
+        assert!(!link.dir && link.bytes < 1024 * 1024);
+        assert!(drill_path(&folder.join("link"), None).is_err());
+        assert!(drill_path(&folder.join("link/large"), None).is_err());
+        assert!(drill_path(&folder.join("missing"), None).is_err());
+        assert!(drill_path(&folder.join("nested/file"), None).is_err());
+        assert!(small.children.iter().any(|c| c.name == "nested" && c.dir));
+        assert_eq!(small.other_bytes, std::fs::metadata(&folder).unwrap().blocks() * 512);
+
+        for i in 0..65 {
+            std::fs::write(folder.join(i.to_string()), vec![1; 4096]).unwrap();
+        }
+        let m = drill_path(&folder, None).unwrap();
+        assert_eq!(m.children.len(), 60);
+        assert_eq!(m.other_count, 7);
+        assert!(m.children.windows(2).all(|pair| pair[0].bytes >= pair[1].bytes));
+        assert_eq!(m.children.iter().map(|c| c.bytes).sum::<u64>() + m.other_bytes, m.bytes);
+        assert!(m.bytes < 1024 * 1024);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn drill_down_rejects_unknown_areas() {
+        assert!(drill_area("not-an-area", None).is_err());
     }
 
     #[test]

@@ -43,23 +43,37 @@ final class DiskMapModel {
     private(set) var map: DiskMap?
     private(set) var measuring = false
     private(set) var failure: String?
-    @ObservationIgnored private var loaded = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored var visited: [DiskMapDestination: DiskMapFolder] = [:]
 
+    /// The card and the Disk Map both wait for the same read, so neither measures too soon.
     func loadIfNeeded() async {
-        guard !loaded else { return }
-        loaded = true
-        map = (try? await PooCLI.json(DiskMapFile.self, ["disk", "--cached"]))?.disk
+        if loading == nil {
+            loading = Task {
+                let cached = (try? await PooCLI.json(DiskMapFile.self, ["disk", "--cached"]))?.disk
+                if map == nil { map = cached }
+            }
+        }
+        await loading?.value
     }
 
-    func measure() async {
+    func measure(cancellable: Bool = false) async {
         guard !measuring else { return }
         measuring = true
         defer { measuring = false }
         do {
-            map = try await PooCLI.json(DiskMapFile.self, ["disk"]).disk
+            let measurement = if cancellable {
+                try await DiskMapRead.run(DiskMapFile.self, ["disk"])
+            } else {
+                try await PooCLI.json(DiskMapFile.self, ["disk"])
+            }
+            if cancellable { try Task.checkCancellation() }
+            map = measurement.disk
             failure = nil
         } catch {
-            failure = error.localizedDescription
+            if !cancellable || !Task.isCancelled {
+                failure = error.localizedDescription
+            }
         }
     }
 
@@ -71,6 +85,7 @@ final class DiskMapModel {
 
 /// Overview card: what the grey "Other files" part of the disk bar is made of.
 struct DiskMapCard: View {
+    @Environment(Navigation.self) private var nav
     private var model: DiskMapModel { .shared }
     @State private var open: Set<String> = []
 
@@ -92,6 +107,9 @@ struct DiskMapCard: View {
             } else if let f = model.failure {
                 Text(f).textStyle(.caption).foregroundStyle(.red)
             }
+            Button("Open Disk Map") { nav.section = .map }
+                .buttonStyle(.link)
+                .textStyle(.callout)
         }
         .padding(12)
         .card()

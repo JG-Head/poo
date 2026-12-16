@@ -43,6 +43,7 @@ struct MainWindow: View {
             Group {
                 switch nav.section ?? .overview {
                 case .overview: OverviewView()
+                case .map: DiskMapTreeView()
                 case .browse: BrowseView()
                 case .bucket(let id): BrowseView(lockedBucket: id).id(id)
                 case .projects: ProjectsView()
@@ -55,7 +56,7 @@ struct MainWindow: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if nav.section != .backups, nav.section != .downloads, nav.section != .apps, nav.section != .files { SelectionBar() }
+                if nav.section != .map, nav.section != .backups, nav.section != .downloads, nav.section != .apps, nav.section != .files { SelectionBar() }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 // Something the CLI refused or failed: say it once, quietly, until dismissed.
@@ -80,7 +81,7 @@ struct MainWindow: View {
             .animation(.smooth, value: store.shownError)
             .overlay(alignment: .bottom) { ToastOverlay().animation(.default, value: store.toast) }
             .onDeleteCommand {
-                if nav.section != .backups { nav.review(items: store.selectedItems) }
+                if nav.section != .map, nav.section != .backups { nav.review(items: store.selectedItems) }
             }
             .sheet(item: $nav.review) { r in
                 CleanConfirmView(planID: r.planID, free: r.free, items: r.items, initialMode: r.mode, onShowBackups: {
@@ -94,6 +95,7 @@ struct MainWindow: View {
                 if let p = AppDelegate.shared?.previewSection {
                     AppDelegate.shared?.previewSection = nil
                     switch p {
+                    case "map": nav.section = .map
                     case "browse": nav.section = .browse
                     case "projects": nav.section = .projects
                     case "worktrees": nav.section = .worktrees
@@ -108,7 +110,9 @@ struct MainWindow: View {
                 await store.loadLaunchers()
             }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { RefreshToolbarButton() }
+                if nav.section != .map {
+                    ToolbarItem(placement: .primaryAction) { RefreshToolbarButton() }
+                }
                 ToolbarItem(placement: .primaryAction) { UpdateButton() }
             }
         }

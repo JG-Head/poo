@@ -162,9 +162,18 @@ poo apps uninstall <app>    move an app and its leftovers to the Trash (--keep-d
 poo startup                 report startup items whose programs are missing
 poo files [--duplicates]    large personal files or exact copies (read-only)
 poo disk                    what the rest of the disk holds, by area (apps, mail, photos, macOS...)
+poo disk --area apps        measure the immediate contents of a disk area
+poo disk --path ~/Library   measure the immediate contents of a folder
 poo advice run              a coding agent's read-only verdict on check-first items
 poo rules explain <path>    which rule matches and why
 ```
+
+Open **Disk Map** in the app sidebar to explore used space by area and drill into folders.
+The map is read-only. Shaded portions show space Poo tracks. The CLI's `disk --area`
+and `disk --path` options leave the saved disk measurement in place. With `--json`,
+they return a `folder` with the 60 largest children and roll up the remaining bytes
+and item count into `other_bytes` and `other_count`. A folder's own allocated blocks
+are included in `other_bytes`.
 
 Piped, every command prints JSON. `poo --help` lists everything.
 
