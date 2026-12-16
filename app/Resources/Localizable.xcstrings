@@ -26078,6 +26078,70 @@
         }
       }
     },
+    "For all users": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle Benutzer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para todos los usuarios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour tous les utilisateurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per tutti gli utenti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのユーザー用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 사용자용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para todos os usuários"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для всех пользователей"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适用于所有用户"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "適用於所有使用者"
+          }
+        }
+      }
+    },
     "Forget Verdicts": {
       "localizations": {
         "de": {
@@ -40629,6 +40693,70 @@
         }
       }
     },
+    "Open Login Items…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldeobjekte öffnen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ítems de inicio…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Ouverture…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri Elementi login…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログイン項目を開く…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 항목 열기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Itens de Início…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Объекты входа»…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开“登录项”…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開「登入項目」…"
+          }
+        }
+      }
+    },
     "Open Mods Folder": {
       "localizations": {
         "de": {
@@ -53875,6 +54003,70 @@
         }
       }
     },
+    "Startup items with nothing to start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startobjekte ohne Programm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elementos de inicio sin nada que abrir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éléments d’ouverture sans programme"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elementi di avvio senza programma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動するものがない起動項目"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행할 프로그램이 없는 시작 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itens de início sem nada para abrir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Объекты автозапуска без программы"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可启动程序的启动项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有可啟動程式的啟動項目"
+          }
+        }
+      }
+    },
     "Stash": {
       "localizations": {
         "de": {
@@ -63986,6 +64178,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 會將某些檔案夾設為私密：下載項目、Docker 的磁碟、其他 App 的快取。只要開啟一個開關，Poo 就能看見它們，不必逐一詢問每個檔案夾。"
+          }
+        }
+      }
+    },
+    "macOS keeps these to start programs that are no longer there, usually because the app was uninstalled. They take almost no space, and Poo leaves them alone.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS behält diese Einträge, um Programme zu starten, die es nicht mehr gibt, meist weil die App deinstalliert wurde. Sie belegen kaum Speicherplatz, und Poo rührt sie nicht an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS los conserva para abrir programas que ya no están, casi siempre porque se desinstaló la app. Apenas ocupan espacio y Poo no los toca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS les conserve pour lancer des programmes qui n’existent plus, le plus souvent parce que l’app a été désinstallée. Ils ne prennent presque pas de place et Poo n’y touche pas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS li conserva per avviare programmi che non ci sono più, di solito perché l’app è stata disinstallata. Occupano pochissimo spazio e Poo non li tocca."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS は、もう存在しないプログラムを起動するためにこれらを残しています。多くはアプリのアンインストールが原因です。容量はほとんど使わず、Poo は何も変更しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS가 더 이상 없는 프로그램을 시작하려고 보관하는 항목입니다. 대부분 앱을 제거해서 생깁니다. 공간은 거의 차지하지 않으며 Poo는 건드리지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS mantém estes itens para abrir programas que não existem mais, quase sempre porque o app foi desinstalado. Eles quase não ocupam espaço, e o Poo não mexe neles."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS хранит их для запуска программ, которых больше нет, обычно потому, что приложение удалили. Они почти не занимают места, и Poo их не трогает."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 保留这些项目来启动已不存在的程序，通常是因为应用已被卸载。它们几乎不占空间，Poo 不会改动它们。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 保留這些項目來啟動已不存在的程式，通常是因為 App 已被解除安裝。它們幾乎不佔空間，Poo 不會更動它們。"
           }
         }
       }

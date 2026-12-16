@@ -30,6 +30,20 @@ struct InstalledApp: Decodable, Identifiable, Hashable {
 private struct AppList: Decodable { var apps: [InstalledApp] }
 private struct Uninstalled: Decodable { var app: String; var bytes: UInt64 }
 
+private struct StartupList: Decodable {
+    struct Item: Decodable, Identifiable {
+        var name: String
+        var label: String
+        var plist: String
+        var program: String
+        var scope: String
+
+        var id: String { plist }
+    }
+
+    var items: [Item]
+}
+
 /// Unused Apps: what you have not opened in months, how much it takes with what it keeps in
 /// ~/Library, and an uninstall that moves all of it to the Trash. Its data (Application
 /// Support, its container) stays unless you tick it too.
@@ -37,6 +51,8 @@ struct UnusedAppsView: View {
     @Environment(Store.self) private var store
     @AppStorage("unusedAppsDays") private var days = 90
     @State private var apps: [InstalledApp]?
+    @State private var startupItems: [StartupList.Item] = []
+    @State private var startupRefresh = 0
     @State private var loading = false
     @State private var failure: String?
     @State private var picked: Set<String> = []
@@ -63,24 +79,82 @@ struct UnusedAppsView: View {
                 }
             }
             ForEach(apps ?? []) { a in row(a) }
+            if !startupItems.isEmpty {
+                appsStatus
+                startupSection
+            }
         }
         .listStyle(.inset)
         .overlay {
-            if apps == nil || loading, failure == nil {
-                ProgressView()
-            } else if let failure {
-                ContentUnavailableView("Couldn't list apps", systemImage: "exclamationmark.triangle", description: Text(failure))
-            } else if apps?.isEmpty == true {
-                ContentUnavailableView("No unused apps", systemImage: "checkmark.circle",
-                                       description: Text("Every app was opened in the last \(days) days."))
-            }
+            if startupItems.isEmpty { appsStatus }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !selected.isEmpty { bar }
         }
         .navigationTitle("Unused Apps")
         .task(id: days) { await load() }
+        .task(id: [days, startupRefresh]) {
+            let list = try? await PooCLI.json(StartupList.self, ["startup"])
+            if !Task.isCancelled { startupItems = list?.items ?? [] }
+        }
         .sheet(isPresented: $confirming) { confirmSheet }
+    }
+
+    @ViewBuilder
+    private var appsStatus: some View {
+        if apps == nil || loading, failure == nil {
+            ProgressView()
+        } else if let failure {
+            ContentUnavailableView("Couldn't list apps", systemImage: "exclamationmark.triangle", description: Text(failure))
+        } else if apps?.isEmpty == true {
+            ContentUnavailableView("No unused apps", systemImage: "checkmark.circle",
+                                   description: Text("Every app was opened in the last \(days) days."))
+        }
+    }
+
+    private var startupSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("macOS keeps these to start programs that are no longer there, usually because the app was uninstalled. They take almost no space, and Poo leaves them alone.")
+                    .foregroundStyle(.secondary)
+                Button {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+                } label: {
+                    Text("Open Login Items…")
+                }
+                .buttonStyle(.link)
+            }
+            .textStyle(.callout)
+            ForEach(startupItems) { item in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: item.name).textStyle(.body).lineLimit(1)
+                        if item.label != item.name {
+                            Text(verbatim: item.label)
+                                .textStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Text(verbatim: item.program)
+                            .textStyle(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(Text(verbatim: item.program))
+                    }
+                    Spacer(minLength: 8)
+                    if item.scope != "user" {
+                        Text("For all users").textStyle(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.plist)])
+                    } label: {
+                        Text("Reveal in Finder")
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Startup items with nothing to start")
+        }
     }
 
     // MARK: Rows
@@ -235,6 +309,7 @@ struct UnusedAppsView: View {
         } else {
             store.error = failed.joined(separator: "\n")
         }
+        startupRefresh += 1
         await load()
     }
 

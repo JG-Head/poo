@@ -419,6 +419,8 @@ enum Cmd {
         #[arg(long)]
         all: bool,
     },
+    /// Startup items whose program is gone, usually left by an uninstalled app. Read-only.
+    Startup,
     /// Find large personal files or groups of exact duplicates.
     Files {
         #[command(subcommand)]
@@ -2264,6 +2266,25 @@ fn real_main(cli: Cli) -> R {
                 },
             )?;
         }
+        Cmd::Startup => {
+            let report = poo::startup::list();
+            if out.json {
+                emit(&out, &json!(report));
+                return Ok(());
+            }
+            if report.items.is_empty() {
+                println!("Every startup item still has its program.");
+            }
+            for i in &report.items {
+                let label = if i.name == i.label { String::new() } else { format!(" ({})", i.label) };
+                println!("{}{} [{}]", i.name, label, i.scope.as_str());
+                println!("  Plist: {}", i.plist.display());
+                println!("  Missing program: {}", i.program);
+            }
+            if report.unreadable > 0 {
+                println!("Could not read {}.", plural(report.unreadable as u64, "startup plist"));
+            }
+        }
         Cmd::Apps { cmd: None, days, all } => {
             let list = poo::apps::list((!all).then_some(days));
             if out.json {
@@ -3012,7 +3033,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
 /// `poo --help` lists commands by what you want to do instead of one long list. Every
 /// visible subcommand must appear in exactly one group (a test checks).
 const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "files", "disk", "history"]),
+    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "startup", "files", "disk", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
     ("Agents", &["mcp", "integration", "prompt", "ask", "advice", "hint"]),

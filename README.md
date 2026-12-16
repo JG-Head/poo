@@ -159,6 +159,7 @@ poo growth                  what grew, and when the disk fills
 poo procs                   idle build daemons, dev servers and loops worth closing
 poo apps                    apps not opened in 90 days, with what they keep in ~/Library
 poo apps uninstall <app>    move an app and its leftovers to the Trash (--keep-data)
+poo startup                 report startup items whose programs are missing
 poo files [--duplicates]    large personal files or exact copies (read-only)
 poo disk                    what the rest of the disk holds, by area (apps, mail, photos, macOS...)
 poo advice run              a coding agent's read-only verdict on check-first items
