@@ -1358,6 +1358,12 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
         v.risks.push(Risk::new("build-running", RiskLevel::Danger, format!("{} is running in this checkout; cleaning now can break that build", b)));
         return finish(v, Tier::Hot);
     }
+    // A program running from inside it (a CLI version a long session still runs).
+    if let Some(p) = (!raw.is_virtual).then(|| procs::running_from(procs_list, &raw.path)).flatten() {
+        v.reasons.push(format!("{} (pid {}) runs a program from here", p.name, p.pid));
+        v.risks.push(Risk::new("app-running", RiskLevel::Danger, format!("{} (pid {}) runs a program from here; deleting it breaks that process", p.name, p.pid)));
+        return finish(v, Tier::Hot);
+    }
     // A process its hint names, still running under that name.
     if let Some((h, p)) = raw.hint.as_ref().and_then(|h| Some((h, crate::hints::alive(procs_list, h.pid?, h.process.as_deref())?))) {
         v.reasons.push(format!("{} (pid {}) is using it, says {}", p.name, p.pid, hint_source(h)));

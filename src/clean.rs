@@ -1456,6 +1456,16 @@ pub fn admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &[Proc
         }
         warnings.push(format!("app-running: {}", e));
     }
+    // A program started from inside it since the scan.
+    if !item.path.contains("://") {
+        if let Some(p) = crate::procs::running_from(procs_list, Path::new(&item.path)) {
+            let e = format!("{} (pid {}) runs a program from here; deleting it breaks that process", p.name, p.pid);
+            if opts.mode < RiskLevel::Danger {
+                return Err(format!("{} (needs --dangerously-include-protected)", e));
+            }
+            warnings.push(format!("app-running: {}", e));
+        }
+    }
     if let Some(rule) = cat.rule(&item.rule) {
         warnings.extend(crate::credentials::admit(item, rule, opts)?);
     }

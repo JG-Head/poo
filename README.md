@@ -141,7 +141,7 @@ Schedules and the low-disk guard stop at `idle` by default. Nothing automatic ev
 - Pack files Git itself reports as garbage (left by an interrupted fetch or repack) are shown
   once per repository, with each file's size and age, never cleaned: the item says how `git gc`
   removes them. Anything Git's answer leaves unclear is skipped.
-- poo skips projects with a running build or agent, never deletes through a symlink or
+- poo skips projects with a running build or agent and anything a running program was started from (an old CLI version a session still runs), never deletes through a symlink or
   outside your home and temp folders, and never touches `.ssh`, Keychains or iCloud Drive.
   The one exception is a root you added on an external drive (`poo roots add
   /Volumes/SSD/dev`): build output and dependencies inside it clean as they do in home.

@@ -40,6 +40,8 @@ pub struct Proc {
     /// The arguments (and any response files) were read. Without them poo knows only the
     /// name and cwd, and treats the build as using its whole checkout.
     pub args_known: bool,
+    /// The program file it runs, when the system says (a real path, symlinks resolved).
+    pub exe: Option<PathBuf>,
 }
 
 impl Proc {
@@ -638,10 +640,16 @@ pub fn try_list() -> Option<Vec<Proc>> {
             String::new()
         };
         let cwd = PathBuf::from(cwd);
-        let p = match wants_args(&name).then(|| args_of(pid)).flatten() {
+        let mut p = match wants_args(&name).then(|| args_of(pid)).flatten() {
             Some((args, env)) => Proc::with_args(pid, &name, &cwd, &args, &env),
             None => Proc::bare(pid, &name, &cwd),
         };
+        let mut exe_buf = [0u8; 4096];
+        let len = unsafe { libc::proc_pidpath(pid, exe_buf.as_mut_ptr() as *mut libc::c_void, exe_buf.len() as u32) };
+        if len > 0 {
+            use std::os::unix::ffi::OsStrExt;
+            p.exe = Some(PathBuf::from(std::ffi::OsStr::from_bytes(&exe_buf[..len as usize])));
+        }
         out.push(p);
     }
     Some(out)
@@ -708,6 +716,8 @@ pub fn try_list() -> Option<Vec<Proc>> {
             }
             None => Proc::bare(pid, &name, &cwd),
         };
+        let mut p = p;
+        p.exe = std::fs::read_link(e.path().join("exe")).ok();
         out.push(p);
     }
     Some(out)
@@ -719,6 +729,23 @@ pub fn is_build_tool(name: &str, extra: &[String]) -> bool {
 
 pub fn is_presence(name: &str) -> bool {
     PRESENCE.iter().any(|t| *t == name)
+}
+
+/// A process whose program file is `path` or lies inside it: deleting it breaks that process
+/// the next time it starts the program again (a CLI spawning itself, a version the installer
+/// moved past while a session kept running), and frees nothing until it exits.
+pub fn running_from<'a>(procs: &'a [Proc], path: &std::path::Path) -> Option<&'a Proc> {
+    use std::os::unix::ffi::OsStrExt;
+    // Bytes, not Path::starts_with: this runs for every item against every process, and
+    // comparing component by component cost 0.6 s a scan.
+    let dir = path.as_os_str().as_bytes();
+    let dir = dir.strip_suffix(b"/").unwrap_or(dir);
+    procs.iter().find(|p| {
+        p.exe.as_ref().is_some_and(|e| {
+            let e = e.as_os_str().as_bytes();
+            e.starts_with(dir) && (e.len() == dir.len() || e[dir.len()] == b'/')
+        })
+    })
 }
 
 /// Build processes working inside `path` or naming a path inside it.
@@ -744,6 +771,18 @@ pub fn presence_inside(procs: &[Proc], path: &std::path::Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_from_matches_whole_path_components() {
+        let p = Proc { exe: Some(PathBuf::from("/u/.local/share/claude/versions/2.1.308")), ..Proc::bare(7, "claude", Path::new("/")) };
+        let procs = [p];
+        for hit in ["/u/.local/share/claude/versions/2.1.308", "/u/.local/share/claude/versions", "/u/.local/share/claude/versions/"] {
+            assert!(running_from(&procs, Path::new(hit)).is_some(), "{hit}");
+        }
+        for miss in ["/u/.local/share/claude/versions/2.1.30", "/u/.local/share/claude/versions/2.1.3080", "/u/other"] {
+            assert!(running_from(&procs, Path::new(miss)).is_none(), "{miss}");
+        }
+    }
 
     fn proc_(name: &str, cwd: &str, args: &[&str]) -> Proc {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();

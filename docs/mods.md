@@ -179,7 +179,7 @@ Every item carries `risks`. Each risk names the mode that may clean it anyway:
 |---|---|---|
 | `safe` | (default) | items without risks; plans and schedules only ever use this |
 | `in-use` | `--include-in-use` | `recent`, `agent-active`, `review`, `whole-checkout`, `dirty` (poo stashes the real changes first, never build output), `credential` and `credential-check-incomplete` (a build folder holding a file named like a key or `.env`, or one poo could not finish checking) |
-| `dangerous` | `--dangerously-include-protected` | `build-running`, `app-running`, `data`, `protected`, `unreachable-commits` (saved to a `poo/<name>` branch first), `git-operation` (a bisect, rebase, merge, cherry-pick or revert paused in a worktree, which removal loses), paths outside your home folder except system trees (your own `roots` on an external drive need no flag) |
+| `dangerous` | `--dangerously-include-protected` | `build-running`, `app-running` (also a running program started from inside the item, such as a Claude Code version a session still runs), `data`, `protected`, `unreachable-commits` (saved to a `poo/<name>` branch first), `git-operation` (a bisect, rebase, merge, cherry-pick or revert paused in a worktree, which removal loses), paths outside your home folder except system trees (your own `roots` on an external drive need no flag) |
 
 Status labels people see: junk, unused (cold), idle, in use (warm), active now (hot), check
 first (review), kept (protected).
