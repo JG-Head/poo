@@ -305,6 +305,9 @@ final class Store {
         }
     }
 
+    /// Counts scans, not watched changes: views that read the disk on their own follow it.
+    private(set) var scansFinished = 0
+
     /// A scan asked for while one runs: one more runs after it, full if any request was.
     @ObservationIgnored private var scanQueued = false
     @ObservationIgnored private var scanQueuedFull = false
@@ -329,6 +332,7 @@ final class Store {
             scanQueued = false
             scanQueuedFull = false
         }
+        scansFinished += 1
         scanning = false
         progress = nil
         let waiters = scanWaiters

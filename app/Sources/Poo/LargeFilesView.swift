@@ -123,6 +123,11 @@ struct LargeFilesView: View {
         }
         .navigationTitle("Large Files")
         .task(id: query) { await load(query) }
+        // Refresh scans the disk, and this list is not part of that report.
+        .onChange(of: store.scansFinished) {
+            guard !confirming, !working else { return }
+            Task { await load(query) }
+        }
         .sheet(isPresented: $confirming) { confirmSheet }
         .quickLookPreview($preview)
     }
@@ -297,20 +302,28 @@ struct LargeFilesView: View {
         if readOnly { failed.append(String(localized: "Read-only mode is on. No files moved.")) }
         if moved > 0 { store.flash(String(localized: "Moved files to the Trash")) }
         if !failed.isEmpty { store.error = failed.joined(separator: "\n") }
+        loadedQuery = nil
         await load(query)
     }
 
     private func load(_ requested: Query) async {
-        loadedQuery = nil
-        picked.removeAll()
-        kept.removeAll()
+        // Another list starts with nothing ticked; the same one read again keeps what is still in it.
+        if loadedQuery != requested {
+            loadedQuery = nil
+            picked.removeAll()
+            kept.removeAll()
+        }
         do {
             let list = try await PooCLI.json(PersonalFileList.self, requested.arguments)
-            guard !Task.isCancelled, query == requested else { return }
+            // The confirmation shows the files it will move: nothing changes under it.
+            guard !Task.isCancelled, query == requested, !confirming else { return }
+            let paths = Set((list.files ?? []).map(\.path) + (list.groups ?? []).flatMap(\.files).map(\.path))
+            picked.formIntersection(paths)
+            kept = kept.filter { paths.contains($0.key) && paths.contains($0.value) }
             results = list
             failure = nil
         } catch {
-            guard !Task.isCancelled, query == requested else { return }
+            guard !Task.isCancelled, query == requested, !confirming else { return }
             results = nil
             failure = error.localizedDescription
         }
