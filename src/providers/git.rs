@@ -42,7 +42,11 @@ const KEEP_GIT_ENV: &[&str] = &[
 
 /// `git -C dir` with the repository's fsmonitor and hooks switched off and a clean GIT_* environment.
 pub fn command(dir: &Path) -> std::process::Command {
-    let mut c = std::process::Command::new("git");
+    // With the tool PATH, as every tool poo runs: git starts git-lfs and other helpers by
+    // name, and the app and launchd give poo only the system folders.
+    let program = crate::util::which("git").unwrap_or_else(|| "git".into());
+    let mut c = std::process::Command::new(&program);
+    c.env("PATH", crate::util::tool_path(&program.to_string_lossy()));
     for (key, _) in std::env::vars_os() {
         let k = key.to_string_lossy();
         if k.starts_with("GIT_") && !KEEP_GIT_ENV.contains(&k.as_ref()) {
@@ -126,14 +130,28 @@ fn overrides_for(listing: &[u8]) -> Option<Vec<String>> {
 
 /// Git LFS's and git-crypt's own filter commands, with the program found on PATH.
 fn trusted_filter(value: &str) -> bool {
+    trusted_filter_with(value, &|name| crate::util::which(name))
+}
+
+fn trusted_filter_with(value: &str, installed_at: &dyn Fn(&str) -> Option<std::path::PathBuf>) -> bool {
     let mut words = value.split_whitespace();
     let program = words.next().unwrap_or("").trim_matches('"');
-    let allowed: &[&str] = match program {
+    // By name from PATH, or by the full path of that same installed tool: git-crypt writes its
+    // own absolute path into the repository's config ("/opt/homebrew/bin/git-crypt" clean).
+    let name = Path::new(program).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if program.contains('/') {
+        let same = |p: &Path| std::fs::canonicalize(p).ok();
+        let installed = installed_at(&name).and_then(|w| same(&w));
+        if installed.is_none() || same(Path::new(program)) != installed {
+            return false;
+        }
+    }
+    let allowed: &[&str] = match name.as_str() {
         "git-lfs" => &["clean", "smudge", "filter-process", "--skip", "--", "%f"],
         "git-crypt" => &["clean", "smudge"],
         _ => return false,
     };
-    words.all(|w| allowed.contains(&w))
+    words.all(|w| allowed.contains(&w) || (name == "git-crypt" && w.starts_with("--key-name=")))
 }
 
 /// `command(dir)` with the repository's own filters and merge drivers switched off as well.
@@ -1040,5 +1058,41 @@ mod pack_garbage_tests {
         let link = base.join("link");
         symlink(&file, &link).unwrap();
         assert!(parse_pack_garbage(&base, stdout, format!("warning: garbage found: {}\n", link.display()).as_bytes()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::trusted_filter_with;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn only_lfs_and_git_crypt_filters_are_kept() {
+        let dir = std::env::temp_dir().join(format!("poo-filter-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let crypt = dir.join("bin/git-crypt");
+        std::fs::write(&crypt, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&crypt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let other = dir.join("git-crypt");
+        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+        let installed = |name: &str| (name == "git-crypt").then(|| crypt.clone());
+        let ok = |v: &str| trusted_filter_with(v, &installed);
+        assert!(ok("git-lfs clean -- %f") && ok("git-lfs filter-process") && ok("git-crypt smudge"));
+        // As git-crypt writes itself into a repository: its own full path, maybe a key name.
+        assert!(ok(&format!("\"{}\" clean", crypt.display())));
+        assert!(ok(&format!("\"{}\" smudge --key-name=work", crypt.display())));
+        // Another program of the same name, an uninstalled one, or anything else.
+        assert!(!ok(&format!("\"{}\" clean", other.display())));
+        assert!(!ok("/opt/nowhere/git-lfs clean -- %f"));
+        assert!(!ok("git-crypt clean; touch /tmp/x") && !ok("sh -c evil") && !ok("git-lfs clean --evil"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_runs_with_the_tool_path() {
+        // So git finds git-lfs in Homebrew or ~/.local/bin when the app started poo.
+        let c = super::command(std::path::Path::new("/"));
+        let path = c.get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v).expect("PATH set");
+        assert!(std::env::split_paths(path).any(|d| d == std::path::Path::new("/opt/homebrew/bin")));
     }
 }
