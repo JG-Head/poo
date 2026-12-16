@@ -633,6 +633,7 @@ pub fn try_list() -> Option<Vec<Proc>> {
         } else {
             String::new()
         };
+        let name = if is_version(&name) { versioned_name(pid).unwrap_or(name) } else { name };
         let cwd = PathBuf::from(cwd);
         let p = match wants_args(&name).then(|| args_of(pid)).flatten() {
             Some((args, env)) => Proc::with_args(pid, &name, &cwd, &args, &env),
@@ -641,6 +642,34 @@ pub fn try_list() -> Option<Vec<Proc>> {
         out.push(p);
     }
     Some(out)
+}
+
+/// Whether a process name is a version ("2.1.346"): Claude Code's `claude` is a link to
+/// `.../claude/versions/2.1.346`, and macOS names the process after the file it points at.
+#[cfg(any(target_os = "macos", test))]
+fn is_version(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_digit()) && name.contains('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+}
+
+/// The tool a `<tool>/versions/<version>` executable belongs to.
+#[cfg(any(target_os = "macos", test))]
+fn tool_of_version(exe: &Path) -> Option<String> {
+    let versions = exe.parent().filter(|d| d.file_name().is_some_and(|n| n == "versions"))?;
+    Some(versions.parent()?.file_name()?.to_string_lossy().into_owned())
+}
+
+/// The name of a process macOS names after its version: from where its executable is, or,
+/// once an update removed that, from how it was started.
+#[cfg(target_os = "macos")]
+fn versioned_name(pid: i32) -> Option<String> {
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+    let exe = (len > 0).then(|| PathBuf::from(String::from_utf8_lossy(&buf[..len as usize]).into_owned()));
+    exe.and_then(|e| tool_of_version(&e)).or_else(|| {
+        let (args, _) = args_of(pid)?;
+        let arg0 = Path::new(args.first()?);
+        tool_of_version(arg0).or_else(|| Some(arg0.file_name()?.to_string_lossy().into_owned()))
+    })
 }
 
 /// Env vars worth reading from a build process.
@@ -748,6 +777,14 @@ mod tests {
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }
+    #[test]
+    fn versioned_executables_are_named_after_their_tool() {
+        assert!(is_version("2.1.346") && is_version("3.0.0-beta.1"));
+        assert!(!is_version("claude") && !is_version("7z") && !is_version("python3.12"));
+        assert_eq!(tool_of_version(Path::new("/u/.local/share/claude/versions/2.1.346")).as_deref(), Some("claude"));
+        assert_eq!(tool_of_version(Path::new("/u/bin/2.1.346")), None);
+    }
+
     const K: &str = "/r";
     fn touches(p: &Proc, item: &str, scope: Option<&Scope>) -> bool {
         build_touches(p, Path::new(item), Some(Path::new(K)), scope)

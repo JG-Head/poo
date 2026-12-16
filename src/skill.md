@@ -172,7 +172,8 @@ Before adding or enabling one, show `poo schedule presets` for it and `poo plan 
 - What takes space: `poo`, then `poo ls <bucket>` and `poo show <id>`.
 - After a feature lands: `poo worktrees`; propose removing merged worktrees (squash and
   rebase merges and merged PRs count; `landed_by` on the item says how). Their
-  build output goes with them and the branch stays. Worktrees with uncommitted changes
+  build output goes with them and the branch stays. A worktree with a chat open in Orca is in use,
+  even when the chat is done and no agent is running. Worktrees with uncommitted changes
   are skipped by default; with `--include-in-use` poo stashes the changes first
   (recoverable from `git stash list` and `poo backups`).
 - Duplicated builds: the same repo across many worktrees often costs 10-25 GB

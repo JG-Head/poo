@@ -147,6 +147,26 @@ fn deleted_upstream_is_a_hint() {
 }
 
 #[test]
+fn a_branch_with_nothing_committed_is_told_from_a_merged_one() {
+    let s = Sandbox::new("untouched");
+    s.branch("fresh");
+    git(&s.repo, &["branch", "-m", "fresh", "renamed"]);
+    s.main();
+    s.branch("done");
+    commit(&s.repo, "b.txt", "b\n", "work");
+    s.main();
+    git(&s.repo, &["merge", "-q", "--ff-only", "done"]);
+    s.push_main();
+    // Catching up with main is not work either.
+    git(&s.repo, &["checkout", "-q", "renamed"]);
+    git(&s.repo, &["merge", "-q", "--ff-only", "main"]);
+    assert_eq!(s.landed("renamed"), Some(Landed::Ancestor));
+    assert!(git::nothing_committed(&s.repo, "renamed"));
+    assert!(!git::nothing_committed(&s.repo, "done"));
+    assert!(!git::nothing_committed(&s.repo, "missing"));
+}
+
+#[test]
 fn github_slugs() {
     let s = Sandbox::new("slug");
     for (url, want) in [

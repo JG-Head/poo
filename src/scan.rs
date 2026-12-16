@@ -965,7 +965,7 @@ fn worktree_items_with(rule: &Rule, cat: &Catalog, projects: &[FoundProject], ra
                 raw.reasons.push("could not find its repository".into());
                 return Some(raw);
             }
-            let WorktreeGit { default, landed, config_files, data, dirty, reachable, nested } = git.unwrap_or_default();
+            let WorktreeGit { default, landed, untouched, config_files, data, dirty, reachable, nested } = git.unwrap_or_default();
             let merged = landed.as_ref().map_or(false, |l| l.complete());
             raw.meta.insert("merged".into(), Value::Bool(merged));
             if let Some(l) = &landed {
@@ -1037,6 +1037,9 @@ fn worktree_items_with(rule: &Rule, cat: &Catalog, projects: &[FoundProject], ra
             let default_name = default.clone().unwrap_or_default().trim_start_matches("origin/").to_string();
             if merged {
                 raw.reasons.push(landed.as_ref().map(|l| l.describe(&default_name)).unwrap_or_default());
+            } else if untouched {
+                raw.reasons.push("nothing committed on its branch yet".into());
+                raw.meta.insert("nothing_committed".into(), Value::Bool(true));
             } else if p.branch.is_some() {
                 if let Some(l) = &landed {
                     raw.reasons.push(l.describe(&default_name));
@@ -1060,6 +1063,8 @@ fn worktree_items_with(rule: &Rule, cat: &Catalog, projects: &[FoundProject], ra
 struct WorktreeGit {
     default: Option<String>,
     landed: Option<git::Landed>,
+    /// Nothing was committed on its branch yet.
+    untouched: bool,
     config_files: Option<usize>,
     /// Ignored data no rule explains (None: git could not list what it ignores).
     data: Option<crate::ignored::IgnoredData>,
@@ -1084,8 +1089,12 @@ fn worktree_git(p: &FoundProject, explainer: &crate::ignored::Explainer, default
     let default = resolved.as_ref().map(|(d, _)| d.clone());
     let head_ref = p.branch.clone().or_else(|| p.head.clone()).unwrap_or_else(|| "HEAD".into());
     let mut landed = resolved.as_ref().and_then(|(_, targets)| git::landed_on(&repo, &head_ref, targets, p.branch.as_deref()));
+    let untouched = landed == Some(git::Landed::Ancestor) && p.branch.as_deref().is_some_and(|b| git::nothing_committed(&repo, b));
+    if untouched {
+        landed = None;
+    }
     // Squash merges of a branch that moved on after merging only show up in the PR.
-    if !landed.as_ref().map_or(false, |l| l.complete()) {
+    if !untouched && !landed.as_ref().map_or(false, |l| l.complete()) {
         if let Some(b) = &p.branch {
             if let Some((number, merged_head)) = prs.merged(&repo, b) {
                 let extra = git::commits_after(&repo, &merged_head, &head_ref);
@@ -1105,7 +1114,7 @@ fn worktree_git(p: &FoundProject, explainer: &crate::ignored::Explainer, default
     let nested = Some(git::nested_checkouts(&p.path, artifacts));
     // Only asked when it decides something: not merged and not on a branch.
     let reachable = !merged && p.branch.is_none() && git::reachable(&repo, &head_ref);
-    Some(WorktreeGit { default, landed, config_files, data, dirty, reachable, nested })
+    Some(WorktreeGit { default, landed, untouched, config_files, data, dirty, reachable, nested })
 }
 
 /// What poo knows about the checkout an item belongs to.
@@ -1119,12 +1128,17 @@ struct CheckoutInfo<'a> {
     repo_name: String,
     /// How the checkout's work landed, and whether leftover edits or commits remain.
     landed: Option<(String, bool)>,
+    /// Nothing committed on its branch and nothing uncommitted: there is no work in it.
+    empty: bool,
     /// A linked worktree an agent made (one task per worktree).
     agent_worktree: Option<String>,
     presence: Vec<String>,
     /// Build tools running in this checkout (its innermost one).
     builds: Vec<&'a Proc>,
     path: PathBuf,
+    /// Why the whole checkout must stay (a chat open in Orca). Set for the worktree item only:
+    /// what is built inside can still go.
+    held: Option<String>,
     /// Who says the task here is done (its checkout hint, not contradicted by later work).
     done: Option<String>,
 }
@@ -1340,7 +1354,8 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
     if raw.orphan {
         return finish(v, Tier::Cold);
     }
-    if policy == ProjectPolicy::Stale {
+    let held = info.and_then(|i| i.held.as_ref());
+    if policy == ProjectPolicy::Stale && held.is_none() {
         v.reasons.push("project marked stale".into());
         return finish(v, Tier::Cold);
     }
@@ -1354,6 +1369,11 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
         v.reasons.push(format!("used {}", when));
         v.risks.push(Risk::new("recent", RiskLevel::Force, format!("used {}", when)));
         return finish(v, Tier::Hot);
+    }
+    if let Some(why) = held {
+        v.reasons.push(why.clone());
+        v.risks.push(Risk::new("agent-active", RiskLevel::Force, why.clone()));
+        return finish(v, Tier::Warm);
     }
     if !presence.is_empty() {
         v.reasons.push(format!("{} working in this checkout", presence.join(", ")));
@@ -1418,7 +1438,8 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
                     Some(who) => v.reasons.push(format!("{} marked the task done; nobody has it open", who)),
                     None => v.reasons.push(format!("{} worktree nobody has open; last touched {}", agent, crate::util::age(t - since))),
                 }
-                return finish(v, Tier::Idle);
+                // Its agent is done and left no work: as good as landed.
+                return finish(v, if i.done.is_some() && i.empty { Tier::Cold } else { Tier::Idle });
             }
         }
     }
@@ -1667,6 +1688,8 @@ fn build_report(
             (r.path.clone(), (what, dirty || !merged))
         })
         .collect();
+    let flag = |r: &Raw, k: &str| r.meta.get(k).and_then(|v| v.as_bool());
+    let empty: HashSet<PathBuf> = kept.iter().filter(|r| flag(r, "nothing_committed") == Some(true) && flag(r, "dirty") == Some(false)).map(|r| r.path.clone()).collect();
     // Attribute each build to the innermost checkout of every folder it works on (cwd, and
     // `-C`, `--manifest-path`, `-project`...), and everything else to the one it runs in.
     let mut presence: HashMap<PathBuf, Vec<String>> = HashMap::new();
@@ -1694,6 +1717,7 @@ fn build_report(
     }
 
     let safety = crate::safety::Safety::new(&cfg.safety);
+    let orca = kept.iter().any(|r| r.action == Some(ActionKind::WorktreeRemove)).then(crate::orca::read);
     let mut items: Vec<Item> = vec![];
     for mut raw in kept {
         let Some(rule) = cat.rule(&raw.rule) else { continue };
@@ -1727,10 +1751,12 @@ fn build_report(
                 siblings: r.map_or(1, |x| x.1),
                 repo_name: r.map(|x| x.2.clone()).unwrap_or_default(),
                 landed: landed.get(p).cloned(),
+                empty: empty.contains(p),
                 agent_worktree: fp.filter(|f| f.kind == "worktree").and_then(|f| f.agent.clone()),
                 presence: presence.get(p).cloned().unwrap_or_default(),
                 builds: builds.get(p).cloned().unwrap_or_default(),
                 path: p.clone(),
+                held: (raw.action == Some(ActionKind::WorktreeRemove)).then(|| orca.as_ref()?.holds(&raw.path)).flatten(),
                 done: None,
             }
         });

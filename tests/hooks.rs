@@ -32,8 +32,8 @@ fn hook_waits_for_a_running_clean() {
     git(&repo, &["init", "-q"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "base"]);
-    // A worktree whose work landed (nothing past main), with build output in it.
-    git(&repo, &["worktree", "add", "-q", "-b", "feat", wt.to_str().unwrap()]);
+    // A worktree whose work landed, with build output in it.
+    landed_worktree(&repo, &wt, "feat");
     let deps = wt.join("node_modules/left-pad");
     std::fs::create_dir_all(&deps).unwrap();
     std::fs::write(deps.join("index.js"), vec![b'x'; 1 << 20]).unwrap();
@@ -53,7 +53,7 @@ fn hook_waits_for_a_running_clean() {
     // Work that lands on the branch while the hook waits is not landed: the hook decides
     // again once it has the lock and leaves the worktree alone.
     let wt2 = home.join("dev/app-wt2");
-    git(&repo, &["worktree", "add", "-q", "-b", "feat2", wt2.to_str().unwrap()]);
+    landed_worktree(&repo, &wt2, "feat2");
     let deps = wt2.join("node_modules/left-pad");
     std::fs::create_dir_all(&deps).unwrap();
     std::fs::write(deps.join("index.js"), vec![b'x'; 1 << 20]).unwrap();
@@ -67,7 +67,28 @@ fn hook_waits_for_a_running_clean() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(log.contains("new work arrived while waiting; left alone"), "{}", log);
     assert!(wt2.join("node_modules").exists(), "the hook cleaned a worktree whose work has not landed: {}", log);
+
+    // Nothing committed yet: the agent is between turns, with its edits still uncommitted.
+    let wt3 = home.join("dev/app-wt3");
+    git(&repo, &["worktree", "add", "-q", "-b", "feat3", wt3.to_str().unwrap()]);
+    std::fs::write(wt3.join("draft.txt"), "draft\n").unwrap();
+    let deps = wt3.join("node_modules/left-pad");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(deps.join("index.js"), vec![b'x'; 1 << 20]).unwrap();
+    run_hook(&home, &wt3);
+    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+    assert!(log.contains("app-wt3: work not landed yet; left alone"), "{}", log);
+    assert!(wt3.join("node_modules").exists(), "{}", log);
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A worktree with one commit of its own that is already in main.
+fn landed_worktree(repo: &Path, wt: &Path, branch: &str) {
+    git(repo, &["worktree", "add", "-q", "-b", branch, wt.to_str().unwrap()]);
+    std::fs::write(wt.join(branch), "work\n").unwrap();
+    git(wt, &["add", branch]);
+    git(wt, &["commit", "-q", "-m", branch]);
+    git(repo, &["merge", "-q", "--ff-only", branch]);
 }
 
 /// Runs the hook for `wt` while another clean holds the run lock. Once the hook says it is
@@ -84,14 +105,18 @@ fn hook_behind_a_clean(home: &Path, wt: &Path, during: impl FnOnce() + Send + 's
         during();
         drop(held);
     });
-    let out = Command::new(env!("CARGO_BIN_EXE_poo"))
+    let out = run_hook(home, wt);
+    releaser.join().unwrap();
+    out
+}
+
+fn run_hook(home: &Path, wt: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_poo"))
         .args(["hook", "agent-done", "--agent", "claude", "--cwd", wt.to_str().unwrap(), "--detached"])
         .env("HOME", home)
         .env("POO_HOME", home.join(".poo"))
         .env("POO_NO_UPDATE_CHECK", "1")
         .env("POO_NO_TELEMETRY", "1")
         .output()
-        .unwrap();
-    releaser.join().unwrap();
-    out
+        .unwrap()
 }
