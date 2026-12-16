@@ -683,6 +683,15 @@ mod tests {
             ("could not erase requirements.txt: Permission denied (os error 13)", "could not erase <name>: Permission denied (os error 13)"),
             ("could not erase Client Work Q3.key: Operation not permitted", "could not erase <name>: Operation not permitted"),
             ("could not erase 1 entry (first: CODE_OF_CONDUCT.md)", "could not erase 1 entry (first: <name>)"),
+            // Why it was not permitted reaches the report whole.
+            (
+                "could not erase 2 entries (first: Updater.pkg: Operation not permitted (os error 1); it is locked (uchg))",
+                "could not erase 2 entries (first: <name>: Operation not permitted (os error 1); it is locked (uchg))",
+            ),
+            (
+                "could not erase Updater.pkg: Operation not permitted (os error 1); another user owns it in a sticky folder",
+                "could not erase <name>: Operation not permitted (os error 1); another user owns it in a sticky folder",
+            ),
         ];
         for (raw, want) in cases {
             assert_eq!(scrub(raw), want, "{}", raw);

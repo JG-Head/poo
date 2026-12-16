@@ -80,6 +80,34 @@ fn lstat_at(dir: libc::c_int, name: &CStr) -> Option<libc::stat> {
     (unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0).then_some(st)
 }
 
+/// Why macOS refused to remove an entry with "Operation not permitted", when the entry says
+/// so: a lock flag, System Integrity Protection, or another user's file in a sticky folder.
+/// Names no path, so error reports can carry it.
+fn not_permitted(parent: &Dir, name: &CStr, e: i32) -> String {
+    let mut why = strerror(e);
+    if e != libc::EPERM {
+        return why;
+    }
+    let Some(st) = lstat_at(parent.0, name) else { return why };
+    let flags = st.st_flags;
+    let reason = if flags & (libc::SF_IMMUTABLE | libc::SF_APPEND) != 0 {
+        Some("it is system-locked (schg)")
+    } else if flags & 0x0008_0000 != 0 {
+        // SF_RESTRICTED
+        Some("System Integrity Protection protects it")
+    } else if flags & (libc::UF_IMMUTABLE | libc::UF_APPEND) != 0 {
+        Some("it is locked (uchg)")
+    } else if fstat(parent.0).is_some_and(|p| p.st_mode & libc::S_ISVTX as libc::mode_t != 0) && st.st_uid != unsafe { libc::geteuid() } {
+        Some("another user owns it in a sticky folder")
+    } else {
+        None
+    };
+    if let Some(r) = reason {
+        why = format!("{}; {}", why, r);
+    }
+    why
+}
+
 /// Opens a folder inside `parent` without following a symlink. A folder without read or
 /// search permission (the Go module cache makes these) gets rwx for its owner, set on the
 /// entry itself and never through a symlink, and is opened again.
@@ -191,7 +219,7 @@ fn clear(dir: &Dir, dev: libc::dev_t, t: &Tally, measure: bool) {
                 Err(libc::EPERM) | Err(libc::EISDIR) if lstat_at(dir.0, name).is_some_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFDIR) => {
                     remove_entry(dir, name, dev, t, measure)
                 }
-                Err(e) => t.fail(name, strerror(e)),
+                Err(e) => t.fail(name, not_permitted(dir, name, e)),
             }
         }
     });
@@ -215,7 +243,7 @@ fn remove_entry(parent: &Dir, name: &CStr, dev: libc::dev_t, t: &Tally, measure:
                 Ok(()) => {
                     t.dirs.fetch_add(1, Ordering::Relaxed);
                 }
-                Err(e) => t.fail(name, strerror(e)),
+                Err(e) => t.fail(name, not_permitted(parent, name, e)),
             }
         }
         // A file or a symlink (O_NOFOLLOW): remove the entry, never what a link points to.
@@ -226,7 +254,7 @@ fn remove_entry(parent: &Dir, name: &CStr, dev: libc::dev_t, t: &Tally, measure:
                     t.files.fetch_add(1, Ordering::Relaxed);
                     t.bytes.fetch_add(size, Ordering::Relaxed);
                 }
-                Err(e) => t.fail(name, strerror(e)),
+                Err(e) => t.fail(name, not_permitted(parent, name, e)),
             }
         }
         Err(libc::ENOENT) => {}
@@ -634,5 +662,22 @@ mod tests {
         let n = grave_name(Path::new("/a/b"), Some(1234));
         assert_eq!(grave_bytes(&n), Some(1234));
         assert_eq!(grave_bytes(&grave_name(Path::new("/a/b-b9"), None)), None);
+    }
+
+    #[test]
+    fn a_locked_file_says_why_it_stays() {
+        // Seen on 43 Macs (POO-5): files the trash cannot erase, "Operation not permitted".
+        let dir = std::env::temp_dir().join(format!("poo-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("entry")).unwrap();
+        let f = dir.join("entry/Updater.pkg");
+        std::fs::write(&f, "x").unwrap();
+        let c = std::ffi::CString::new(f.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::chflags(c.as_ptr(), libc::UF_IMMUTABLE as _) }, 0);
+        let e = super::erase(&dir.join("entry"), false).unwrap_err();
+        assert!(e.contains("Updater.pkg: Operation not permitted (os error 1); it is locked (uchg)"), "{}", e);
+        assert!(f.exists(), "a locked file stays");
+        unsafe { libc::chflags(c.as_ptr(), 0) };
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
