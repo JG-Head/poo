@@ -27,9 +27,15 @@ fn lfs_checkouts_read_right_from_a_minimal_path() {
         "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n[user]\n\tname = t\n\temail = t@t\n",
     )
     .unwrap();
-    let full_path = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display());
+    // The setup commits with the PATH poo's git gets, so both find the same git-lfs: the
+    // fake one here, or a real one beside git (Linux runners have /usr/bin/git-lfs).
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    let git_bin = poo::util::which("git").expect("git");
+    let full_path = poo::util::tool_path(&git_bin.to_string_lossy());
     let run = |dir: &Path, args: &[&str]| {
-        let out = Command::new("git")
+        let out = Command::new(&git_bin)
             .args(["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(dir)
@@ -49,9 +55,6 @@ fn lfs_checkouts_read_right_from_a_minimal_path() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     std::fs::write(repo.join("a.bin"), "data\n").unwrap();
 
-    std::env::set_var("HOME", &home);
-    std::env::set_var("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-    std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
     let state = git::dirty_state(&repo, &[]).expect("git status reads with the filter found");
     assert!(!state.is_dirty(), "a touched LFS file is not an edit");
     std::fs::write(repo.join("a.bin"), "edited\n").unwrap();
