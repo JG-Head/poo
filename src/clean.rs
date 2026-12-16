@@ -1238,6 +1238,11 @@ fn perform(item: &Item, cat: &Catalog, opts: &CleanOptions, notes: &mut Vec<Stri
             } else {
                 command_argv(item).ok_or("no command")?
             };
+            // A program inside the item ({path}/bin/clean) is that one or none: never another
+            // tool of the same name found elsewhere.
+            if item.action.command.as_ref().and_then(|c| c.first()).is_some_and(|p| p.contains('{')) && !Path::new(&argv[0]).is_file() {
+                return Err(format!("`{}` is not in this item any more, so there is nothing to run", shown(&argv[..1])));
+            }
             let probe = crate::util::run_probe(&argv, None, timeout);
             // A simulator runtime removed outside poo (Xcode, another clean) since the scan.
             if !matches!(probe, crate::util::Probe::Yes) {

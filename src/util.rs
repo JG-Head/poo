@@ -558,22 +558,22 @@ pub fn tool_dirs() -> Vec<PathBuf> {
 fn nvm_default_bin(home: &Path) -> Option<PathBuf> {
     let versions = home.join(".nvm/versions/node");
     let named = std::fs::read_to_string(home.join(".nvm/alias/default")).ok().map(|s| s.trim().to_string());
-    if let Some(n) = named.filter(|n| !n.is_empty() && !n.contains('/')) {
-        for d in [n.clone(), format!("v{}", n.trim_start_matches('v'))] {
-            let bin = versions.join(d).join("bin");
-            if bin.join("node").is_file() {
-                return Some(bin);
-            }
-        }
-    }
     let key = |n: &str| n.trim_start_matches('v').split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    std::fs::read_dir(&versions)
+    let installed: Vec<String> = std::fs::read_dir(&versions)
         .ok()?
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| versions.join(n).join("bin/node").is_file())
-        .max_by_key(|n| key(n))
-        .map(|n| versions.join(n).join("bin"))
+        .collect();
+    // "18.20.0", "v18.20.0" or "20" (the newest 20.x); anything else (lts/*, node) or nothing
+    // installed that matches: the newest version.
+    let want = named.map(|n| n.trim_start_matches('v').to_string()).filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let matching = |n: &&String| want.as_ref().is_none_or(|w| {
+        let v = n.trim_start_matches('v');
+        v == w || v.starts_with(&format!("{}.", w))
+    });
+    let pick = installed.iter().filter(matching).max_by_key(|n| key(n)).or_else(|| installed.iter().max_by_key(|n| key(n)))?;
+    Some(versions.join(pick).join("bin"))
 }
 
 /// A command for messages: the tool's name, not the full path the scan found it at.
@@ -605,7 +605,9 @@ pub fn tool_path(program: &str) -> std::ffi::OsString {
     }
     // A tool linked from elsewhere into a node install (<prefix>/lib/node_modules/...) runs
     // with that install's node, as it does in the shell that installed it.
-    if let Ok(real) = std::fs::canonicalize(program) {
+    // Only a full path: a bare name would resolve against the folder poo was started in,
+    // where anyone could place a link.
+    if let Some(real) = Some(Path::new(program)).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()) {
         let real = real.to_string_lossy().to_string();
         if let Some((prefix, _)) = real.split_once("/lib/node_modules/") {
             dirs.push(PathBuf::from(prefix).join("bin"));

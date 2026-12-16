@@ -40,6 +40,12 @@ fn tools_find_node_and_moved_tools_from_a_minimal_path() {
     let pnpm = home.join("Library/pnpm/pnpm");
     script(&pnpm, "#!/usr/bin/env node\n");
     assert!(on(&tool_path(&pnpm.to_string_lossy()), &nvm18), "node is on the PATH pnpm runs with");
+    // A major version alone means its newest install; lts/* and node mean the newest.
+    script(&home.join(".nvm/versions/node/v20.3.0/bin/node"), "#!/bin/sh\n");
+    std::fs::write(home.join(".nvm/alias/default"), "20\n").unwrap();
+    assert!(tool_dirs().contains(&home.join(".nvm/versions/node/v20.11.1/bin")), "20 is the newest 20.x");
+    std::fs::write(home.join(".nvm/alias/default"), "lts/*\n").unwrap();
+    assert!(tool_dirs().contains(&home.join(".nvm/versions/node/v20.11.1/bin")));
     // Without an alias, the newest installed version.
     std::fs::remove_file(home.join(".nvm/alias/default")).unwrap();
     assert!(tool_dirs().contains(&home.join(".nvm/versions/node/v20.11.1/bin")));
@@ -53,6 +59,19 @@ fn tools_find_node_and_moved_tools_from_a_minimal_path() {
     std::fs::create_dir_all(link.parent().unwrap()).unwrap();
     symlink(&cli, &link).unwrap();
     assert!(on(&tool_path(&link.to_string_lossy()), &prefix.join("bin")));
+
+    // A bare name is never resolved against the folder poo runs in: a link named docker
+    // there must not put another node install's bin on the PATH.
+    std::fs::create_dir_all(base.join("planted")).unwrap();
+    let planted = std::fs::canonicalize(base.join("planted")).unwrap();
+    let evil = planted.join("evil/lib/node_modules/x/cli.js");
+    script(&evil, "#!/bin/sh\n");
+    symlink(&evil, planted.join("docker")).unwrap();
+    let before = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&planted).unwrap();
+    let p = tool_path("docker");
+    std::env::set_current_dir(before).unwrap();
+    assert!(!on(&p, &planted.join("evil/bin")), "a link in the working folder steers nothing");
 
     // Other tool folders a shell has and launchd does not.
     for d in [".ghcup/bin", ".juliaup/bin", ".nodenv/shims"] {
