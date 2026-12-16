@@ -89,23 +89,33 @@ fn not_permitted(parent: &Dir, name: &CStr, e: i32) -> String {
         return why;
     }
     let Some(st) = lstat_at(parent.0, name) else { return why };
+    let sticky = fstat(parent.0).is_some_and(|p| p.st_mode & libc::S_ISVTX as libc::mode_t != 0);
+    let reason = flag_reason(&st).or_else(|| (sticky && st.st_uid != unsafe { libc::geteuid() }).then_some("another user owns it in a sticky folder"));
+    if let Some(r) = reason {
+        why = format!("{}; {}", why, r);
+    }
+    why
+}
+
+/// The file flag that makes macOS refuse to remove an entry, if any.
+#[cfg(target_os = "macos")]
+fn flag_reason(st: &libc::stat) -> Option<&'static str> {
     let flags = st.st_flags;
-    let reason = if flags & (libc::SF_IMMUTABLE | libc::SF_APPEND) != 0 {
+    if flags & (libc::SF_IMMUTABLE | libc::SF_APPEND) != 0 {
         Some("it is system-locked (schg)")
     } else if flags & 0x0008_0000 != 0 {
         // SF_RESTRICTED
         Some("System Integrity Protection protects it")
     } else if flags & (libc::UF_IMMUTABLE | libc::UF_APPEND) != 0 {
         Some("it is locked (uchg)")
-    } else if fstat(parent.0).is_some_and(|p| p.st_mode & libc::S_ISVTX as libc::mode_t != 0) && st.st_uid != unsafe { libc::geteuid() } {
-        Some("another user owns it in a sticky folder")
     } else {
         None
-    };
-    if let Some(r) = reason {
-        why = format!("{}; {}", why, r);
     }
-    why
+}
+
+#[cfg(not(target_os = "macos"))]
+fn flag_reason(_: &libc::stat) -> Option<&'static str> {
+    None
 }
 
 /// Opens a folder inside `parent` without following a symlink. A folder without read or
@@ -665,6 +675,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn a_locked_file_says_why_it_stays() {
         // Seen on 43 Macs (POO-5): files the trash cannot erase, "Operation not permitted".
         let dir = std::env::temp_dir().join(format!("poo-locked-{}", std::process::id()));
