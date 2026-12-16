@@ -101,7 +101,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "unused_apps", "description": "Apps in /Applications not opened for a while, with their size and what they keep in ~/Library (leftovers flagged data: saves, documents, libraries). Read-only: suggest them to the user, who uninstalls from Poo's Unused Apps or with `poo apps uninstall <path>` (moves to the Trash, keeps data unless asked).",
          "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 90, "description": "Unused for at least this many days"}}}},
-        {"name": "disk_map", "description": "What the rest of the disk holds, by area: apps, app data, app containers, mail, photos, documents, caches, Homebrew, macOS's own volumes and what poo can't read, with what poo tracks in each. Explains the space a scan doesn't (\"Other files\"). Returns the last measurement; measure: true measures again (read-only, about a minute).",
+        {"name": "disk_map", "description": "What the rest of the disk holds, by area: apps, app data, app containers, mail, photos, documents, caches, Homebrew, macOS's own volumes and what poo can't read, with what poo tracks in each. Explains the space a scan doesn't (\"Other files\"). Includes a prepared macOS update waiting to install, with the space its downloaded asset holds. Returns the last measurement; measure: true measures again (read-only, about a minute).",
          "inputSchema": {"type": "object", "properties": {"measure": {"type": "boolean", "default": false}}}},
         {"name": "history", "description": "What poo cleaned before, newest first.",
          "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 50}}}}

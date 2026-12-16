@@ -15,11 +15,18 @@ struct DiskMap: Decodable, Equatable {
         var partial: Bool?
     }
     struct Volume: Decodable, Equatable { var role: String; var name: String; var bytes: UInt64 }
+    struct PendingUpdate: Decodable, Equatable {
+        var version: String
+        var bytes: UInt64
+        var failed_at: Double?
+        var newer: String?
+    }
     var at: Double
     var total: UInt64
     var used: UInt64
     var free: UInt64
     var system: [Volume]
+    var update: PendingUpdate?
     var data_used: UInt64
     var areas: [Area]
     var unmeasured: UInt64
@@ -107,6 +114,24 @@ struct DiskMapCard: View {
             row(id: "macos", symbol: "apple.logo", name: String(localized: "macOS"), bytes: system, biggest: biggest,
                 note: String(localized: "System, updates waiting to install, swap and Recovery. macOS manages it."),
                 help: m.system.map { "\($0.role): \(Fmt.bytes($0.bytes))" }.joined(separator: "\n"), parts: [])
+            if let update = m.update {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("macOS \(update.version) is downloaded and waiting to be installed. It holds at least \(Fmt.bytes(update.bytes)), which comes back once it's installed or macOS removes it.")
+                        .foregroundStyle(.secondary)
+                    if update.failed_at != nil {
+                        Text("The last update attempt failed.").foregroundStyle(.secondary)
+                    }
+                    if let newer = update.newer {
+                        Text("macOS \(newer) is also available.").foregroundStyle(.secondary)
+                    }
+                    Button("Open Software Update…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension")!)
+                    }
+                    .buttonStyle(.link)
+                }
+                .textStyle(.caption)
+                .padding(.leading, 26)
+            }
             ForEach(m.areas) { a in
                 row(id: a.id, symbol: Self.symbol(a.id), name: Self.name(a), bytes: a.bytes, biggest: biggest,
                     note: note(a), help: "", parts: a.top)

@@ -39351,6 +39351,70 @@
         }
       }
     },
+    "Open Software Update…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Softwareupdate öffnen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Actualización de software…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Mise à jour de logiciels…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri Aggiornamento Software…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェアアップデートを開く…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소프트웨어 업데이트 열기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Atualização de Software…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть «Обновление ПО»…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开“软件更新”…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開「軟體更新」…"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "de": {
@@ -53371,6 +53435,70 @@
         }
       }
     },
+    "The last update attempt failed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der letzte Update-Versuch ist fehlgeschlagen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El último intento de actualización falló."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière tentative de mise à jour a échoué."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultimo tentativo di aggiornamento non è riuscito."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のアップデートは失敗しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 업데이트 시도가 실패했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A última tentativa de atualização falhou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя попытка обновления не удалась."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次更新尝试失败。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次更新嘗試失敗。"
+          }
+        }
+      }
+    },
     "The limit was reset ahead of schedule. You were at %@ before it.": {
       "localizations": {
         "de": {
@@ -61366,6 +61494,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS"
+          }
+        }
+      }
+    },
+    "macOS %@ is also available.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@ ist ebenfalls verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También está disponible macOS %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@ est aussi disponible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È disponibile anche macOS %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@ も利用できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@도 사용할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS %@ também está disponível."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Также доступна macOS %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@ 也已可用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %@ 也已推出。"
+          }
+        }
+      }
+    },
+    "macOS %@ is downloaded and waiting to be installed. It holds at least %@, which comes back once it's installed or macOS removes it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ ist geladen und wartet auf die Installation. Es belegt mindestens %2$@; der Platz wird frei, sobald es installiert ist oder macOS es entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ está descargado y pendiente de instalar. Ocupa al menos %2$@, que recuperarás cuando se instale o macOS lo elimine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ est téléchargé et attend d’être installé. Il occupe au moins %2$@, libérés une fois installé ou supprimé par macOS."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ è scaricato e in attesa di installazione. Occupa almeno %2$@, che tornano liberi quando viene installato o macOS lo rimuove."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ はダウンロード済みで、インストールを待っています。少なくとも %2$@ を使用しており、インストールするか macOS が削除すると空きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@이(가) 다운로드되어 설치를 기다리고 있습니다. 최소 %2$@을(를) 차지하며, 설치하거나 macOS가 제거하면 공간이 돌아옵니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS %1$@ foi baixado e aguarda instalação. Ele ocupa pelo menos %2$@, que voltam quando for instalado ou o macOS o remover."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ загружена и ожидает установки. Она занимает не менее %2$@; место освободится после установки или когда macOS её удалит."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ 已下载，等待安装。它至少占用 %2$@，安装后或被 macOS 移除后即可释放。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS %1$@ 已下載，等待安裝。它至少佔用 %2$@，安裝後或由 macOS 移除後即可釋放。"
           }
         }
       }

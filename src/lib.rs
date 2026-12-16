@@ -25,6 +25,7 @@ pub mod idle;
 pub mod ignored;
 pub mod mcp;
 pub mod ops;
+pub mod osupdate;
 pub mod render;
 pub mod safety;
 pub mod model;

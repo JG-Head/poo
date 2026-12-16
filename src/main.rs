@@ -2319,6 +2319,19 @@ fn real_main(cli: Cli) -> R {
                 println!("{} used of {} ({} free)", bytes(m.used), bytes(m.total), bytes(m.free));
                 let sys: u64 = m.system.iter().map(|v| v.bytes).sum();
                 println!("  {:>9}  macOS ({})", bytes(sys), m.system.iter().map(|v| format!("{} {}", v.role, bytes(v.bytes))).collect::<Vec<_>>().join(", "));
+                if let Some(update) = &m.update {
+                    print!("  macOS {} ({}) is downloaded and waiting to be installed. It holds at least {}, which comes back once it's installed or macOS removes it.",
+                        update.version, update.build, bytes(update.bytes));
+                    if let Some(failed_at) = update.failed_at {
+                        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(failed_at as u64);
+                        let stamp = plist::Date::from(time).to_xml_format();
+                        print!(" The last update attempt failed on {} (UTC).", &stamp[..10]);
+                    }
+                    if let Some(newer) = &update.newer {
+                        print!(" macOS {newer} is also available.");
+                    }
+                    println!();
+                }
                 for a in &m.areas {
                     let mut notes = vec![];
                     if a.tracked > 0 {

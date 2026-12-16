@@ -48,6 +48,8 @@ pub struct DiskMap {
     pub free: u64,
     /// macOS's own volumes (System, Preboot, Recovery, VM, Update) in the same container.
     pub system: Vec<Volume>,
+    #[serde(default)]
+    pub update: Option<crate::osupdate::PendingUpdate>,
     /// What the Data volume (your files, apps and settings) holds.
     pub data_used: u64,
     pub areas: Vec<Area>,
@@ -65,7 +67,9 @@ pub fn path() -> PathBuf {
 }
 
 pub fn load() -> Option<DiskMap> {
-    serde_json::from_slice(&std::fs::read(path()).ok()?).ok()
+    let mut map: DiskMap = serde_json::from_slice(&std::fs::read(path()).ok()?).ok()?;
+    map.update = crate::osupdate::pending();
+    Some(map)
 }
 
 /// (id, name, paths). Home and ~/Library folders not named here go to "library" and "home".
@@ -174,6 +178,7 @@ pub fn measure(report: Option<&Report>) -> DiskMap {
         used: disk.used,
         free: disk.free,
         system,
+        update: crate::osupdate::pending(),
         data_used,
         unmeasured: data_used.saturating_sub(counted),
         areas,
