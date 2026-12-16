@@ -128,6 +128,7 @@ poo procs                   idle build daemons, dev servers left running, runawa
 poo procs quit <pid> --started <t>  stop one, after the user said yes
 poo apps [--days 90]        apps not opened in a while, size + leftovers in ~/Library
 poo apps uninstall <app> --keep-data --yes  to the Trash, after the user said yes
+poo files [--duplicates]    large personal files or exact copies (read-only)
 poo disk [--cached]         the rest of the disk by area, with what poo tracks in each
 poo advice                  verdicts (safe/keep/unsure) a headless agent gave on unclear items
 ```

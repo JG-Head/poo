@@ -419,6 +419,20 @@ enum Cmd {
         #[arg(long)]
         all: bool,
     },
+    /// Find large personal files or groups of exact duplicates.
+    Files {
+        #[command(subcommand)]
+        cmd: Option<FilesCmd>,
+        /// Minimum size, e.g. 100M (10M for duplicates).
+        #[arg(long)]
+        min: Option<String>,
+        /// Unused for at least this many days.
+        #[arg(long)]
+        unused: Option<u64>,
+        /// Find exact duplicates instead of listing large files.
+        #[arg(long)]
+        duplicates: bool,
+    },
     /// Processes worth closing: idle build daemons, dev servers left running, runaway loops.
     Procs {
         #[command(subcommand)]
@@ -446,6 +460,23 @@ enum AppsCmd {
         /// Leave its data (Application Support, its container) where it is.
         #[arg(long)]
         keep_data: bool,
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FilesCmd {
+    /// Move explicit personal file paths to the Trash.
+    Trash {
+        #[arg(required = true)]
+        paths: Vec<std::path::PathBuf>,
+        /// Verify each file is identical to this copy and leave it in place.
+        #[arg(long)]
+        keep: Option<std::path::PathBuf>,
         #[arg(long)]
         dry_run: bool,
         /// Don't ask.
@@ -2273,6 +2304,77 @@ fn real_main(cli: Cli) -> R {
                 println!("{} {} ({}).", if r.dry_run { "Would move" } else { "Moved" }, r.app, bytes(r.bytes));
             }
         }
+        Cmd::Files { cmd, min, unused, duplicates } => {
+            use poo::files;
+            let roots = files::Roots::home(&ctx.cat).map_err(|e| CliError::new("files", 1, e))?;
+            match cmd {
+                None => {
+                    let min = min.as_deref().map(size).transpose()?
+                        .unwrap_or(if duplicates { files::DUPLICATE_MIN } else { files::LARGE_MIN });
+                    let r = files::list(&roots, min, unused, duplicates).map_err(|e| CliError::new("files", 1, e))?;
+                    if out.json {
+                        emit(&out, &json!(r));
+                    } else {
+                        if let Some(files) = &r.files {
+                            for f in files {
+                                println!("{:>9}  {:>5} days untouched  {}", bytes(f.bytes), f.unused_days, f.path.display());
+                            }
+                            if files.is_empty() && r.skipped.is_empty() { println!("No matching large files."); }
+                        }
+                        if let Some(groups) = &r.groups {
+                            for g in groups {
+                                println!("{} each, {} recoverable after keeping the first copy and emptying the Trash", bytes(g.bytes), bytes(g.frees));
+                                for f in &g.files {
+                                    println!("  {}{}", f.path.display(), if f.shares_space { " (shares space)" } else { "" });
+                                }
+                            }
+                            if groups.is_empty() && r.skipped.is_empty() { println!("No matching duplicates."); }
+                        }
+                        for p in &r.skipped { println!("Skipped {}", p.display()); }
+                    }
+                }
+                Some(FilesCmd::Trash { paths, keep, dry_run, yes }) => {
+                    if min.is_some() || unused.is_some() || duplicates {
+                        return Err(CliError::new("usage", 2, "--min, --unused and --duplicates apply only to listing"));
+                    }
+                    let preview = if !yes || dry_run || clean::read_only() {
+                        Some(files::trash(&roots, &paths, keep.as_deref(), true).map_err(|e| CliError::new("refused", 1, e))?)
+                    } else {
+                        None
+                    };
+                    let r = match preview {
+                        Some(r) if dry_run || r.read_only || r.trashed.is_empty() => r,
+                        preview => {
+                            if !yes {
+                                let r = preview.as_ref().unwrap();
+                                if out.json {
+                                    return Err(CliError::new("needs_approval", 5, "moving personal files to the Trash needs confirmation")
+                                        .hint("pass --yes after the user agreed"));
+                                }
+                                for p in &r.trashed { println!("{:?}", p); }
+                                if !confirm(&format!("Move {} to the Trash?", plural(r.trashed.len() as u64, "file"))) {
+                                    println!("Nothing moved.");
+                                    return Ok(());
+                                }
+                            }
+                            let approved = preview.as_ref().map_or(paths.as_slice(), |r| r.trashed.as_slice());
+                            let mut result = files::trash(&roots, approved, keep.as_deref(), false)
+                                .map_err(|e| CliError::new("refused", 1, e))?;
+                            if let Some(preview) = preview { result.skipped.extend(preview.skipped); }
+                            result
+                        }
+                    };
+                    if out.json {
+                        emit(&out, &json!(r));
+                    } else {
+                        for p in &r.trashed { println!("{} {}", if r.dry_run { "would trash" } else { "trashed" }, p.display()); }
+                        for s in &r.skipped { println!("skipped {}: {}", s.path, s.error); }
+                        if r.read_only { println!("{}", clean::READ_ONLY_NOTE); }
+                        println!("{} recoverable. {}", bytes(r.bytes), r.note);
+                    }
+                }
+            }
+        }
         Cmd::Procs { cmd } => match cmd.unwrap_or(ProcsCmd::Ls) {
             ProcsCmd::Ls => {
                 let list = poo::idle::suggest(std::time::Duration::from_millis(1000));
@@ -2910,7 +3012,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
 /// `poo --help` lists commands by what you want to do instead of one long list. Every
 /// visible subcommand must appear in exactly one group (a test checks).
 const HELP_GROUPS: &[(&str, &[&str])] = &[
-    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "disk", "history"]),
+    ("Look", &["ui", "overview", "ls", "show", "projects", "worktrees", "growth", "procs", "apps", "files", "disk", "history"]),
     ("Clean", &["plan", "clean", "free", "backups", "gc"]),
     ("Keep it tidy", &["scan", "watch", "schedule", "hooks"]),
     ("Agents", &["mcp", "integration", "prompt", "ask", "advice", "hint"]),

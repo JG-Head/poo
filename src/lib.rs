@@ -16,6 +16,7 @@ pub mod config;
 pub mod diskmap;
 pub mod contrib;
 pub mod delete;
+pub mod files;
 pub mod fsevents;
 pub mod fsutil;
 pub mod growth;

@@ -224,6 +224,7 @@ final class Navigation {
         case backups
         case downloads
         case apps
+        case files
         case bucket(String)
     }
 
@@ -235,6 +236,7 @@ final class Navigation {
         (String(localized: "Worktrees"), "arrow.triangle.branch", .worktrees),
         (String(localized: "Big Downloads"), "arrow.down.circle", .downloads),
         (String(localized: "Unused Apps"), "square.grid.2x2", .apps),
+        (String(localized: "Large Files"), "doc.on.doc", .files),
         (String(localized: "Elsewhere"), "macbook", .elsewhere),
         (String(localized: "Backups"), "archivebox", .backups),
     ]

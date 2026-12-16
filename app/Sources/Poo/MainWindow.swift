@@ -51,10 +51,11 @@ struct MainWindow: View {
                 case .backups: BackupsView()
                 case .downloads: BigDownloadsView()
                 case .apps: UnusedAppsView()
+                case .files: LargeFilesView()
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if nav.section != .backups, nav.section != .downloads, nav.section != .apps { SelectionBar() }
+                if nav.section != .backups, nav.section != .downloads, nav.section != .apps, nav.section != .files { SelectionBar() }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 // Something the CLI refused or failed: say it once, quietly, until dismissed.
@@ -100,6 +101,7 @@ struct MainWindow: View {
                     case "elsewhere": nav.section = .elsewhere
                     case "downloads": nav.section = .downloads
                     case "apps": nav.section = .apps
+                    case "files": nav.section = .files
                     default: if p.hasPrefix("bucket:") { nav.section = .bucket(String(p.dropFirst(7))) }
                     }
                 }

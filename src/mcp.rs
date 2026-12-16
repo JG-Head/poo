@@ -101,6 +101,8 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "unused_apps", "description": "Apps in /Applications not opened for a while, with their size and what they keep in ~/Library (leftovers flagged data: saves, documents, libraries). Read-only: suggest them to the user, who uninstalls from Poo's Unused Apps or with `poo apps uninstall <path>` (moves to the Trash, keeps data unless asked).",
          "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 90, "description": "Unused for at least this many days"}}}},
+        {"name": "large_files", "description": "Large personal files (documents, downloads, videos...) with how long they have gone untouched, or groups of exact duplicates. Read-only: suggest them to the user, who picks what goes to the Trash in Poo's Large Files. `frees` is what deleting a copy really gives back; copies that share space give back little or nothing.",
+         "inputSchema": {"type": "object", "properties": {"min": {"type": "string", "description": "Minimum size with unit (defaults to 100M, or 10M for duplicates)"}, "unused_days": {"type": "integer", "minimum": 0}, "duplicates": {"type": "boolean", "default": false}}}},
         {"name": "disk_map", "description": "What the rest of the disk holds, by area: apps, app data, app containers, mail, photos, documents, caches, Homebrew, macOS's own volumes and what poo can't read, with what poo tracks in each. Explains the space a scan doesn't (\"Other files\"). Includes a prepared macOS update waiting to install, with the space its downloaded asset holds. Returns the last measurement; measure: true measures again (read-only, about a minute).",
          "inputSchema": {"type": "object", "properties": {"measure": {"type": "boolean", "default": false}}}},
         {"name": "history", "description": "What poo cleaned before, newest first.",
@@ -129,6 +131,7 @@ fn meta(name: &str) -> (&'static str, bool) {
             "history" => ("Cleaning history", true),
             "processes" => ("Processes worth closing", true),
             "unused_apps" => ("Unused apps", true),
+            "large_files" => ("Large files", true),
             "disk_map" => ("What else is on the disk", true),
             "clean" => ("Clean items", false),
             "configure" => ("Change configuration", false),
@@ -273,6 +276,14 @@ fn call(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
                 return Ok(json!({"disk": m}));
             }
             Ok(json!({"disk": cached}))
+        }
+        "large_files" => {
+            use crate::files;
+            let duplicates = a.get("duplicates").and_then(Value::as_bool).unwrap_or(false);
+            let min = size_arg(a, "min")?.unwrap_or(if duplicates { files::DUPLICATE_MIN } else { files::LARGE_MIN });
+            let unused = a.get("unused_days").map(|v| v.as_u64().ok_or_else(|| anyhow!("unused_days must be a nonnegative integer"))).transpose()?;
+            let roots = files::Roots::home(&ctx.cat).map_err(|e| anyhow!(e))?;
+            Ok(json!(files::list(&roots, min, unused, duplicates).map_err(|e| anyhow!(e))?))
         }
         "unused_apps" => {
             let days = a.get("days").and_then(|v| v.as_i64()).unwrap_or(90).max(0);

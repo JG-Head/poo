@@ -186,7 +186,7 @@ pub fn parse_md_date(s: &str) -> Option<i64> {
 }
 
 /// One Spotlight attribute for many files, in their order.
-fn spotlight(attr: &str, paths: &[PathBuf]) -> Vec<Option<i64>> {
+pub(crate) fn spotlight(attr: &str, paths: &[PathBuf]) -> Vec<Option<i64>> {
     if paths.is_empty() {
         return vec![];
     }
