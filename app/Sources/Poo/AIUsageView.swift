@@ -256,9 +256,9 @@ struct AIWindowBar: View {
     }
 }
 
-/// Which AI account to keep working with, for the ring next to memory and CPU: the one whose
-/// tightest limit has the most room. The week counts as much as the 5 hours, since a spent week
-/// leaves the 5-hour limit reading 0%. With everything spent, the one that comes back first.
+/// The 5-hour AI limits together, for the ring next to memory and CPU, and which account to keep
+/// working with, for its tooltip: the one whose tightest limit, 5 hours or week, has the most
+/// room. With everything spent, the one that comes back first.
 struct AIHeadroom {
     /// A 5-hour limit and the weekly limits that apply to the same models.
     struct Limit {
@@ -271,6 +271,9 @@ struct AIHeadroom {
         var week: Double? { weeks.map(\.usedPercent).max() }
         var used: Double { max(fiveHour.usedPercent, week ?? 0) }
         var spent: Bool { used >= 100 }
+        /// How much of the 5 hours can't be used now: all of it once the week is spent, though
+        /// the 5-hour limit itself then reads 0%.
+        var taken: Double { spent ? 100 : fiveHour.usedPercent }
         /// When every spent window has reset; nil when nothing is spent or CodexBar has no date.
         var backAt: Date? {
             let out = ([fiveHour] + weeks).filter { $0.usedPercent >= 100 }.map(\.resetAt)
@@ -282,8 +285,7 @@ struct AIHeadroom {
     /// Most room first.
     var limits: [Limit]
     var best: Limit { limits[0] }
-    /// Short enough for the ring: the group of models, or the provider.
-    var label: String { best.pool.isEmpty ? best.account.providerName : best.pool }
+    var average: Double { limits.map(\.taken).reduce(0, +) / Double(limits.count) }
 
     init?(_ accounts: [AIAccountUsage]) {
         limits = accounts.flatMap { a in
@@ -309,13 +311,13 @@ struct AIHeadroom {
     }
 
     func help(now: Date = Date()) -> String {
-        var lines: [String]
+        var lines = [String(localized: "Average use of your 5-hour AI limits. One whose week is used up counts as 100%.")]
         if !best.spent {
-            lines = [String(localized: "Most room left: \(best.name). The ring shows its tightest limit.")]
+            lines.append(String(localized: "Most room left: \(best.name)"))
         } else if let back = best.backAt {
-            lines = [String(localized: "All these AI limits are used up. First back: \(best.name), in \(AIUsageSection.countdown(to: back, now: now))")]
+            lines.append(String(localized: "All these AI limits are used up. First back: \(best.name), in \(AIUsageSection.countdown(to: back, now: now))"))
         } else {
-            lines = [String(localized: "All these AI limits are used up.")]
+            lines.append(String(localized: "All these AI limits are used up."))
         }
         for l in limits {
             let five = Self.percent(l.fiveHour.usedPercent)

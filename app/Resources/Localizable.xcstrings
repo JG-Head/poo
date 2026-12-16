@@ -9949,6 +9949,70 @@
         }
       }
     },
+    "AI 5h": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI 5 h"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA 5h"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA 5 h"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA 5h"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 5時間"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 5시간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA 5h"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ИИ 5 ч"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 5 小时"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 5 小時"
+          }
+        }
+      }
+    },
     "AI Limits": {
       "localizations": {
         "de": {
@@ -14361,6 +14425,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Poo 從「應用程式」檔案夾執行時才可使用。"
+          }
+        }
+      }
+    },
+    "Average use of your 5-hour AI limits. One whose week is used up counts as 100%.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchschnittliche Nutzung deiner 5-Stunden-KI-Limits. Ist die Woche aufgebraucht, zählt das Limit als 100 %."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso medio de tus límites de IA de 5 horas. Si la semana está agotada, ese límite cuenta como 100 %."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisation moyenne de vos limites d’IA sur 5 heures. Une limite dont la semaine est épuisée compte pour 100 %."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilizzo medio dei tuoi limiti IA di 5 ore. Se la settimana è esaurita, quel limite conta come 100%."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 時間の AI 上限の平均使用率。週の上限を使い切ったものは 100% として数えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5시간 AI 한도의 평균 사용량. 주간 한도를 다 쓴 계정은 100%로 계산합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso médio dos seus limites de IA de 5 horas. Se a semana acabou, o limite conta como 100%."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Среднее использование 5-часовых лимитов ИИ. Если недельный лимит исчерпан, он считается за 100 %."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时 AI 限额的平均用量。本周限额已用完的按 100% 计算。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小時 AI 限額的平均用量。本週限額已用完的以 100% 計算。"
           }
         }
       }
@@ -34739,66 +34867,66 @@
         }
       }
     },
-    "Most room left: %@. The ring shows its tightest limit.": {
+    "Most room left: %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Am meisten Spielraum: %@. Der Ring zeigt das knappste Limit."
+            "value": "Am meisten Spielraum: %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Con más margen: %@. El anillo muestra su límite más apretado."
+            "value": "Con más margen: %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le plus de marge : %@. L’anneau affiche sa limite la plus serrée."
+            "value": "Le plus de marge : %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Più margine: %@. L’anello mostra il suo limite più vicino."
+            "value": "Più margine: %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最も余裕があるのは %@ です。リングは最も上限に近い値を示します。"
+            "value": "最も余裕があるのは %@"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여유가 가장 많은 계정: %@. 링은 가장 빠듯한 한도를 보여 줍니다."
+            "value": "여유가 가장 많은 계정: %@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Com mais folga: %@. O anel mostra o limite mais apertado."
+            "value": "Com mais folga: %@"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Больше всего запаса: %@. Кольцо показывает самый близкий к исчерпанию лимит."
+            "value": "Больше всего запаса: %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "余量最多：%@。圆环显示其最紧张的限额。"
+            "value": "余量最多：%@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "餘量最多：%@。圓環顯示其最吃緊的限額。"
+            "value": "餘量最多：%@"
           }
         }
       }
