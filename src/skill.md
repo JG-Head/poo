@@ -33,6 +33,9 @@ item gets a tier that says how much regret cleaning it causes.
   Use a mode only after the user agreed to it for those items; quote poo's warnings.
 - Before cleaning, poo backs up what removal would lose (small ignored config files,
   stashes, rescue branches) and lists them in `poo backups`. Tell the user about them.
+  To bring a removed worktree back, `poo backups recover <id> --dry-run` (any of its backup
+  ids) shows the steps; with `--yes` it recreates the worktree at its branch, applies the
+  stash and copies the files back, in its old folder or `--to <new or empty folder>`.
 - Before cleaning anything beyond junk, show the user what goes: sizes, tiers and
   reasons from poo's output.
 - Use IDs and paths exactly as poo prints them. Do not predict them.
@@ -140,7 +143,7 @@ commit, a running build) is skipped and says why. A `plan` with `free` that fall
 `reached: false` and how much more another mode would free. `clean` defaults to a dry
 run; a dry run lists in `needs_approval` the items that need the user's yes, and a real
 run refuses them until `approved_by_user`. `schedules` add/enable/run, `backups prune`
-and `configure` changes that loosen safety answer `needs_approval` with a preview the
+and `recover`, and `configure` changes that loosen safety answer `needs_approval` with a preview the
 same way. Pass `approved_by_user: true` only after the user saw that exact preview and
 said yes.
 While a scan is still running, a tool answers from the last report and the first of its
@@ -172,7 +175,7 @@ Before adding or enabling one, show `poo schedule presets` for it and `poo plan 
   rebase merges and merged PRs count; `landed_by` on the item says how). Their
   build output goes with them and the branch stays. Worktrees with uncommitted changes
   are skipped by default; with `--include-in-use` poo stashes the changes first
-  (recoverable from `git stash list` and `poo backups`).
+  (recoverable with `poo backups recover <id>`, or `git stash list`).
 - Duplicated builds: the same repo across many worktrees often costs 10-25 GB
   each (DerivedData, .build, target, node_modules). `poo ls --query <repo>` shows it.
 

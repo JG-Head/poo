@@ -664,6 +664,19 @@ enum BackupsCmd {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Put a removed worktree back from any of its backups: recreate it at its branch or
+    /// commit, apply its stash, copy its files back. The backups stay.
+    Recover {
+        id: String,
+        /// Recreate it here instead of where it was (a new or empty folder).
+        #[arg(long, value_name = "DIR")]
+        to: Option<std::path::PathBuf>,
+        /// Show what it would do without doing it.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Apply the age limit and size budget from config now.
     Enforce,
     /// Print the backups folder.
@@ -2563,6 +2576,29 @@ fn backups_cmd(ctx: &Ctx, out: &Out, cmd: BackupsCmd) -> R {
                 emit(out, &json!({"ok": true, "message": msg, "files": n}));
             } else {
                 println!("{}", msg);
+            }
+            Ok(())
+        }
+        BackupsCmd::Recover { id, to, dry_run, yes } => {
+            if backup::get(&id).is_none() {
+                return Err(CliError::new("not_found", 3, format!("no backup `{}`", id)).hint("ids come from `poo backups`"));
+            }
+            if !dry_run && !yes && !is_tty(0) {
+                return Err(CliError::new("needs_approval", 5, "recovering creates a worktree and writes files into it").hint("pass --yes, or --dry-run to preview"));
+            }
+            let r = backup::recover(&id, to.as_deref(), dry_run)?;
+            if out.json {
+                emit(out, &serde_json::to_value(&r).unwrap_or_default());
+            } else {
+                for step in &r.steps {
+                    println!("{} {}", if r.dry_run { "would" } else { "✓" }, step);
+                }
+                for m in &r.missing {
+                    println!("✗ missing: {}", m);
+                }
+                if !r.dry_run {
+                    println!("The backups stay until you prune them: poo backups prune {}", r.backups.join(" "));
+                }
             }
             Ok(())
         }

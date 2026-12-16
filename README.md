@@ -136,7 +136,10 @@ Schedules and the low-disk guard stop at `idle` by default. Nothing automatic ev
   Other ignored files go with the worktree; `backup.ignored_data = true` backs up the ones
   no rule explains (run output, notes) and data like archives and local databases too, and
   keeps a worktree whose backup would not fit in `backup.max_backup_bytes`. Once a worktree
-  is gone, `poo backups restore <id> --to <folder>` puts its files into the recreated checkout.
+  is gone, `poo backups recover <id>` puts it back in one step: it recreates the worktree at
+  its branch (or its commit, if the branch moved), applies its stash and copies its files back,
+  in its old folder or `--to <folder>`, which must be new or empty. `--dry-run` shows the steps
+  first; the backups stay until you prune them.
 - Folders git ignores in a project that no rule explains are shown, never cleaned.
 - Pack files Git itself reports as garbage (left by an interrupted fetch or repack) are shown
   once per repository, with each file's size and age, never cleaned: the item says how `git gc`

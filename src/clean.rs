@@ -949,6 +949,11 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     } else {
         label
     };
+    // Every backup this removal makes shares one time and the commit and branch the worktree
+    // had, so `poo backups recover` can put it back in one step.
+    let at = now();
+    let head = git_out(&item.path, &["rev-parse", "--verify", "-q", "HEAD"]).ok().filter(|h| !h.is_empty());
+    let branch = git_out(&item.path, &["symbolic-ref", "-q", "HEAD"]).ok().and_then(|r| r.strip_prefix("refs/heads/").map(String::from));
     // What git ignores here, read once: the backup takes its small files and the data no
     // rule explains, step 4 its folders.
     let ignored = git::ignored_listing(wt);
@@ -1005,7 +1010,7 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
             let copied = files.len() as u64;
             let b = crate::backup::record(crate::backup::Backup {
                 id: String::new(),
-                at: now(),
+                at,
                 kind: "files".into(),
                 label: label.clone(),
                 source: item.path.clone(),
@@ -1016,6 +1021,9 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
                 files: copied,
                 bytes: total,
                 exists: true,
+                head: head.clone(),
+                branch: branch.clone(),
+                stash_oid: None,
             })
             .map_err(|e| format!("could not record worktree backup: {}", e))?;
             let mut what = vec![];
@@ -1073,7 +1081,7 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
                 }
                 let b = crate::backup::record(crate::backup::Backup {
                     id: String::new(),
-                    at: now(),
+                    at,
                     kind: "stash".into(),
                     label: label.clone(),
                     source: item.path.clone(),
@@ -1084,6 +1092,9 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
                     files: (dirty.modified.len() + dirty.untracked.len()) as u64,
                     bytes: 0,
                     exists: true,
+                    head: head.clone(),
+                    branch: branch.clone(),
+                    stash_oid: crate::backup::stash_oid(&repo, &msg),
                 }).map_err(|e| format!("could not record worktree stash: {}", e))?;
                 notes.push(format!("stashed uncommitted work as \"{}\" in {} (backup {})", msg, tilde(Path::new(&repo)), b.id));
             }
@@ -1095,31 +1106,35 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     }
     // 3. Detached commits on no branch get a rescue branch. Asked now, not from the report:
     // commits made after the scan count too.
-    if let Some(head) = unreachable_head(item)? {
+    if let Some(detached) = unreachable_head(item)? {
         if cfgb.rescue_branches {
-            let branch = format!("poo/{}-{}", label, now());
-            git_out(&repo, &["branch", &branch, &head])?;
+            let rescue = format!("poo/{}-{}", label, now());
+            git_out(&repo, &["branch", &rescue, &detached])?;
             let b = crate::backup::record(crate::backup::Backup {
                 id: String::new(),
-                at: now(),
+                at,
                 kind: "branch".into(),
                 label: label.clone(),
                 source: item.path.clone(),
                 item: Some(item.id.clone()),
                 path: None,
                 repo: Some(repo.clone()),
-                r#ref: Some(branch.clone()),
+                r#ref: Some(rescue.clone()),
                 files: 0,
                 bytes: 0,
                 exists: true,
+                // Asked again just now: the freshest answer, which recover goes by.
+                head: Some(detached.clone()),
+                branch: None,
+                stash_oid: None,
             }).map_err(|e| format!("could not record worktree rescue branch: {}", e))?;
-            notes.push(format!("kept detached commits on branch {} (backup {})", branch, b.id));
+            notes.push(format!("kept detached commits on branch {} (backup {})", rescue, b.id));
         } else if mode < RiskLevel::Danger {
             return Err("detached commits on no branch, and backup.rescue_branches is off; needs --dangerously-include-protected, which loses them".into());
         } else {
             notes.push(format!(
                 "detached commits at {} are lost because backup.rescue_branches is off (dangling until git gc)",
-                &head[..head.len().min(12)]
+                &detached[..detached.len().min(12)]
             ));
         }
     }

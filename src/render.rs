@@ -765,6 +765,9 @@ pub fn backups(list: &[crate::backup::Backup], total: u64, cfg: &crate::config::
         "{}",
         st.dim(&if cfg.auto_prune_days > 0 { format!("file backups older than {} days are pruned", cfg.auto_prune_days) } else { "kept until you prune".into() })
     );
+    if list.iter().any(|b| b.head.is_some()) {
+        println!("{}", st.dim("put a removed worktree back with its stash and files: poo backups recover <id>"));
+    }
 }
 
 /// One live progress line for `poo clean` on a terminal (no newline).

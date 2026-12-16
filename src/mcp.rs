@@ -88,12 +88,13 @@ fn tools() -> Value {
             "dry_run": {"type": "boolean", "default": true},
             "approved_by_user": {"type": "boolean", "default": false, "description": "For add, enable, and run with dry_run false: only after the user saw the preview and said yes"}
          }, "required": ["action"]}},
-        {"name": "backups", "description": "What poo saved before cleaning (copies of small ignored files and, with backup.ignored_data, ignored data no rule explains, stashes of uncommitted work, rescue branches). Actions: list, prune (ids or older_than_days; permanent: dry_run false returns the list and needs_approval until you pass approved_by_user: true after the user agreed), restore (id; copies files back without overwriting).",
+        {"name": "backups", "description": "What poo saved before cleaning (copies of small ignored files and, with backup.ignored_data, ignored data no rule explains, stashes of uncommitted work, rescue branches). Actions: list, prune (ids or older_than_days; permanent), restore (id; copies files back without overwriting), recover (id of any backup from one worktree removal: recreates that worktree at its branch or commit, applies its stash and copies its files back; the backups stay). prune and recover with dry_run false return a preview and needs_approval until you pass approved_by_user: true after the user agreed.",
          "inputSchema": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["list", "prune", "restore"]},
+            "action": {"type": "string", "enum": ["list", "prune", "restore", "recover"]},
             "ids": {"type": "array", "items": {"type": "string"}}, "older_than_days": {"type": "integer"},
             "id": {"type": "string"}, "dry_run": {"type": "boolean", "default": true},
-            "approved_by_user": {"type": "boolean", "default": false, "description": "For prune with dry_run false: only after the user saw what will be pruned and said yes"}
+            "to": {"type": "string", "description": "recover: an absolute path to a new or empty folder, instead of where the worktree was"},
+            "approved_by_user": {"type": "boolean", "default": false, "description": "For prune and recover with dry_run false: only after the user saw what it will do and said yes"}
          }, "required": ["action"]}},
         {"name": "growth", "description": "What grew since a point in time (per bucket and group), unusual growth such as a cache that grew many GB today, and a free-space forecast (days until full). Read-only.",
          "inputSchema": {"type": "object", "properties": {"since": {"type": "string", "description": "24h, 7d (default), 2w"}}}},
@@ -497,6 +498,20 @@ fn call_tool(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
                     let id = s(a, "id").ok_or_else(|| anyhow!("id is required"))?;
                     let (m, n) = crate::backup::restore(&id, None)?;
                     Ok(json!({"ok": true, "message": m, "files": n}))
+                }
+                "recover" => {
+                    let id = s(a, "id").ok_or_else(|| anyhow!("id is required"))?;
+                    let to = s(a, "to").map(std::path::PathBuf::from);
+                    if to.as_deref().is_some_and(|t| !t.is_absolute()) {
+                        return Err(anyhow!("`to` must be an absolute path"));
+                    }
+                    let dry = a.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let approved = a.get("approved_by_user").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if !dry && !approved {
+                        let preview = serde_json::to_value(crate::backup::recover(&id, to.as_deref(), true)?)?;
+                        return Ok(json!({"status": "needs_approval", "message": "Not recovered. This creates a worktree and writes files into it. Show the user these steps and call again with approved_by_user: true once they agree.", "would_recover": preview}));
+                    }
+                    Ok(serde_json::to_value(crate::backup::recover(&id, to.as_deref(), dry)?)?)
                 }
                 _ => Err(anyhow!("unknown action `{}`", action)),
             }
