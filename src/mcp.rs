@@ -101,7 +101,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "unused_apps", "description": "Apps in /Applications not opened for a while, with their size and what they keep in ~/Library (leftovers flagged data: saves, documents, libraries). Read-only: suggest them to the user, who uninstalls from Poo's Unused Apps or with `poo apps uninstall <path>` (moves to the Trash, keeps data unless asked).",
          "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 90, "description": "Unused for at least this many days"}}}},
-        {"name": "startup_items", "description": "Launch agents and daemons whose programs are missing, with the number of unreadable plists. Read-only: Poo does not remove them.",
+        {"name": "startup_items", "description": "Launch agents and daemons whose programs are missing, with the number of unreadable plists. The user decides whether to move them to the Trash in the Poo app or with poo startup remove.",
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "large_files", "description": "Large personal files (documents, downloads, videos...) with how long they have gone untouched, or groups of exact duplicates. Read-only: suggest them to the user, who picks what goes to the Trash in Poo's Large Files. `frees` is what deleting a copy really gives back; copies that share space give back little or nothing.",
          "inputSchema": {"type": "object", "properties": {"min": {"type": "string", "description": "Minimum size with unit (defaults to 100M, or 10M for duplicates)"}, "unused_days": {"type": "integer", "minimum": 0}, "duplicates": {"type": "boolean", "default": false}}}},

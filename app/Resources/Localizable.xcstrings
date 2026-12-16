@@ -35379,6 +35379,196 @@
         }
       }
     },
+    "Moved %lld startup items to the Trash": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Startobjekt in den Papierkorb bewegt"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Startobjekte in den Papierkorb bewegt"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld startup item to the Trash"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld startup items to the Trash"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elemento de inicio movido a la Papelera"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elementos de inicio movidos a la Papelera"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément d’ouverture placé dans la Corbeille"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments d’ouverture placés dans la Corbeille"
+                }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elemento di avvio spostato nel Cestino"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elementi di avvio spostati nel Cestino"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 個の起動項目をゴミ箱に移動しました"
+                }
+              }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "시작 항목 %lld개를 휴지통으로 옮겼습니다"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item de início movido para o Lixo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld itens de início movidos para o Lixo"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld объекта автозапуска перемещены в Корзину"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld объектов автозапуска перемещены в Корзину"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld объект автозапуска перемещён в Корзину"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld объекта автозапуска перемещены в Корзину"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已将 %lld 个启动项移到废纸篓"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已將 %lld 個啟動項目移到垃圾桶"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Moved files to the Trash": {
       "localizations": {
         "de": {
@@ -44662,6 +44852,70 @@
         }
       }
     },
+    "Poo wants to remove startup items for all users whose program is gone.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo möchte Startobjekte für alle Benutzer entfernen, deren Programm nicht mehr existiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo quiere quitar elementos de inicio de todos los usuarios cuyo programa ya no existe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo souhaite supprimer des éléments d’ouverture de tous les utilisateurs dont le programme n’existe plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo vuole rimuovere elementi di avvio per tutti gli utenti il cui programma non esiste più."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo は、プログラムが存在しないすべてのユーザー用の起動項目を削除しようとしています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo가 프로그램이 없어진 모든 사용자용 시작 항목을 제거하려고 합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Poo quer remover itens de início de todos os usuários cujo programa não existe mais."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo хочет удалить объекты автозапуска для всех пользователей, программ которых больше нет."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo 想要移除适用于所有用户且程序已不存在的启动项。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poo 想要移除適用於所有使用者且程式已不存在的啟動項目。"
+          }
+        }
+      }
+    },
     "Poo won't clean these on its own.": {
       "localizations": {
         "de": {
@@ -48044,6 +48298,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除排程"
+          }
+        }
+      }
+    },
+    "Remove Startup Items…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startobjekte entfernen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar elementos de inicio…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les éléments d’ouverture…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi elementi di avvio…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動項目を削除…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작 항목 제거…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover itens de início…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить объекты автозапуска…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除启动项…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除啟動項目…"
+          }
+        }
+      }
+    },
+    "Remove these startup items?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Startobjekte entfernen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quitar estos elementos de inicio?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer ces éléments d’ouverture ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere questi elementi di avvio?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの起動項目を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 시작 항목을 제거할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover estes itens de início?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить эти объекты автозапуска?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要移除这些启动项吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要移除這些啟動項目嗎？"
           }
         }
       }
@@ -64630,66 +65012,130 @@
         }
       }
     },
-    "macOS keeps these to start programs that are no longer there, usually because the app was uninstalled. They take almost no space, and Poo leaves them alone.": {
+    "macOS keeps trying to start programs that are no longer there, usually because the app was uninstalled. They take almost no space. Removing them moves them to the Trash.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS behält diese Einträge, um Programme zu starten, die es nicht mehr gibt, meist weil die App deinstalliert wurde. Sie belegen kaum Speicherplatz, und Poo rührt sie nicht an."
+            "value": "macOS versucht weiterhin, Programme zu starten, die es nicht mehr gibt, meist weil die App deinstalliert wurde. Sie belegen kaum Speicherplatz. Beim Entfernen kommen sie in den Papierkorb."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS los conserva para abrir programas que ya no están, casi siempre porque se desinstaló la app. Apenas ocupan espacio y Poo no los toca."
+            "value": "macOS sigue intentando abrir programas que ya no están, casi siempre porque se desinstaló la app. Apenas ocupan espacio. Al quitarlos van a la Papelera."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS les conserve pour lancer des programmes qui n’existent plus, le plus souvent parce que l’app a été désinstallée. Ils ne prennent presque pas de place et Poo n’y touche pas."
+            "value": "macOS essaie encore de lancer des programmes qui n’existent plus, le plus souvent parce que l’app a été désinstallée. Ils ne prennent presque pas de place. Les supprimer les place dans la Corbeille."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS li conserva per avviare programmi che non ci sono più, di solito perché l’app è stata disinstallata. Occupano pochissimo spazio e Poo non li tocca."
+            "value": "macOS continua a provare ad avviare programmi che non ci sono più, di solito perché l’app è stata disinstallata. Occupano pochissimo spazio. Rimuovendoli finiscono nel Cestino."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS は、もう存在しないプログラムを起動するためにこれらを残しています。多くはアプリのアンインストールが原因です。容量はほとんど使わず、Poo は何も変更しません。"
+            "value": "macOS は、もう存在しないプログラムを起動しようとし続けています。多くはアプリのアンインストールが原因です。容量はほとんど使いません。削除するとゴミ箱に移動します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS가 더 이상 없는 프로그램을 시작하려고 보관하는 항목입니다. 대부분 앱을 제거해서 생깁니다. 공간은 거의 차지하지 않으며 Poo는 건드리지 않습니다."
+            "value": "macOS가 더 이상 없는 프로그램을 계속 시작하려고 합니다. 대부분 앱을 제거해서 생깁니다. 공간은 거의 차지하지 않습니다. 제거하면 휴지통으로 이동합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O macOS mantém estes itens para abrir programas que não existem mais, quase sempre porque o app foi desinstalado. Eles quase não ocupam espaço, e o Poo não mexe neles."
+            "value": "O macOS continua tentando abrir programas que não existem mais, quase sempre porque o app foi desinstalado. Eles quase não ocupam espaço. Ao remover, vão para o Lixo."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS хранит их для запуска программ, которых больше нет, обычно потому, что приложение удалили. Они почти не занимают места, и Poo их не трогает."
+            "value": "macOS продолжает запускать программы, которых больше нет, обычно потому, что приложение удалили. Они почти не занимают места. При удалении они попадают в Корзину."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 保留这些项目来启动已不存在的程序，通常是因为应用已被卸载。它们几乎不占空间，Poo 不会改动它们。"
+            "value": "macOS 仍在尝试启动已不存在的程序，通常是因为应用已被卸载。它们几乎不占空间。移除后会移到废纸篓。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 保留這些項目來啟動已不存在的程式，通常是因為 App 已被解除安裝。它們幾乎不佔空間，Poo 不會更動它們。"
+            "value": "macOS 仍在嘗試啟動已不存在的程式，通常是因為 App 已被解除安裝。它們幾乎不佔空間。移除後會移到垃圾桶。"
+          }
+        }
+      }
+    },
+    "macOS will ask for your password to remove the ones for all users.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS fragt nach deinem Passwort, um die Objekte für alle Benutzer zu entfernen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS te pedirá la contraseña para quitar los que son para todos los usuarios."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS vous demandera votre mot de passe pour supprimer ceux de tous les utilisateurs."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS ti chiederà la password per rimuovere quelli per tutti gli utenti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのユーザー用の項目を削除するには、macOS がパスワードを求めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 사용자용 항목을 제거하려면 macOS가 암호를 묻습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS vai pedir sua senha para remover os que são para todos os usuários."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы удалить объекты для всех пользователей, macOS запросит пароль."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除适用于所有用户的项目时，macOS 会要求输入密码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除適用於所有使用者的項目時，macOS 會要求輸入密碼。"
           }
         }
       }

@@ -419,8 +419,11 @@ enum Cmd {
         #[arg(long)]
         all: bool,
     },
-    /// Startup items whose program is gone, usually left by an uninstalled app. Read-only.
-    Startup,
+    /// List or remove startup items whose program is gone.
+    Startup {
+        #[command(subcommand)]
+        cmd: Option<StartupCmd>,
+    },
     /// Find large personal files or groups of exact duplicates.
     Files {
         #[command(subcommand)]
@@ -473,6 +476,26 @@ enum AppsCmd {
         /// Don't ask.
         #[arg(long, short)]
         yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum StartupCmd {
+    /// Move startup plists whose programs are missing to the Trash.
+    Remove {
+        /// Exact plist paths from poo startup.
+        #[arg(required = true)]
+        paths: Vec<std::path::PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask for confirmation.
+        #[arg(long, short)]
+        yes: bool,
+        /// Ask for administrator privileges for items installed for all users.
+        #[arg(long)]
+        admin: bool,
+        #[arg(long, hide = true, requires = "admin")]
+        prompt: Option<String>,
     },
 }
 
@@ -2272,7 +2295,7 @@ fn real_main(cli: Cli) -> R {
                 },
             )?;
         }
-        Cmd::Startup => {
+        Cmd::Startup { cmd: None } => {
             let report = poo::startup::list();
             if out.json {
                 emit(&out, &json!(report));
@@ -2289,6 +2312,38 @@ fn real_main(cli: Cli) -> R {
             }
             if report.unreadable > 0 {
                 println!("Could not read {}.", plural(report.unreadable as u64, "startup plist"));
+            }
+        }
+        Cmd::Startup { cmd: Some(StartupCmd::Remove { paths, dry_run, yes, admin, prompt }) } => {
+            use poo::startup::remove;
+            let r = if dry_run || clean::read_only() || !yes {
+                let mut preview = remove(&paths, true, admin, prompt.as_deref());
+                if dry_run || preview.read_only || preview.trashed.is_empty() {
+                    preview
+                } else {
+                    if out.json {
+                        return Err(CliError::new("needs_approval", 5, "moving startup items to the Trash needs confirmation")
+                            .hint("pass --yes after the user agreed"));
+                    }
+                    for p in &preview.trashed { println!("{:?}", p); }
+                    if !confirm(&format!("Move {} to the Trash?", plural(preview.trashed.len() as u64, "startup item"))) {
+                        println!("Nothing moved.");
+                        return Ok(());
+                    }
+                    let mut result = remove(&preview.trashed, false, admin, prompt.as_deref());
+                    result.skipped.append(&mut preview.skipped);
+                    result
+                }
+            } else {
+                remove(&paths, false, admin, prompt.as_deref())
+            };
+            if out.json {
+                emit(&out, &json!(r));
+            } else {
+                for p in &r.trashed { println!("{} {}", if r.dry_run { "would trash" } else { "trashed" }, p.display()); }
+                for p in r.needs_admin.iter().flatten() { println!("needs administrator {}", p.display()); }
+                for s in &r.skipped { println!("skipped {}: {}", s.path, s.error); }
+                if r.read_only { println!("{}", clean::READ_ONLY_NOTE); }
             }
         }
         Cmd::Apps { cmd: None, days, all } => {

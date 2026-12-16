@@ -715,14 +715,13 @@ pub(crate) fn trash_path(p: &Path) -> Result<(), String> {
     }
     let trash = trash_dir_for(p);
     let _ = std::fs::create_dir_all(&trash);
-    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "item".into());
-    let mut target = trash.join(&name);
-    let mut n = 1;
-    while target.exists() {
-        target = trash.join(format!("{} {}", name, n));
-        n += 1;
-    }
+    let target = trash_targets(p, &trash).find(|target| !target.exists()).unwrap();
     std::fs::rename(p, &target).map_err(|e| format!("could not move to Trash: {}", e))
+}
+
+pub(crate) fn trash_targets<'a>(p: &Path, trash: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
+    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "item".into());
+    std::iter::once(trash.join(&name)).chain((1..).map(move |n| trash.join(format!("{} {}", name, n))))
 }
 
 /// Erases what earlier cleans left in the graveyard, waiting for a reaper already at it.

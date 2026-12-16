@@ -44,6 +44,17 @@ private struct StartupList: Decodable {
     var items: [Item]
 }
 
+private struct StartupRemoval: Decodable {
+    struct Skipped: Decodable {
+        var path: String
+        var error: String
+    }
+
+    var trashed: [String]
+    var skipped: [Skipped]
+    var dry_run: Bool
+}
+
 /// Unused Apps: what you have not opened in months, how much it takes with what it keeps in
 /// ~/Library, and an uninstall that moves all of it to the Trash. Its data (Application
 /// Support, its container) stays unless you tick it too.
@@ -53,6 +64,8 @@ struct UnusedAppsView: View {
     @State private var apps: [InstalledApp]?
     @State private var startupItems: [StartupList.Item] = []
     @State private var startupRefresh = 0
+    @State private var confirmingStartup = false
+    @State private var pickedStartup: Set<String> = []
     @State private var loading = false
     @State private var failure: String?
     @State private var picked: Set<String> = []
@@ -98,6 +111,7 @@ struct UnusedAppsView: View {
             if !Task.isCancelled { startupItems = list?.items ?? [] }
         }
         .sheet(isPresented: $confirming) { confirmSheet }
+        .sheet(isPresented: $confirmingStartup) { startupSheet }
     }
 
     @ViewBuilder
@@ -115,7 +129,7 @@ struct UnusedAppsView: View {
     private var startupSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 3) {
-                Text("macOS keeps these to start programs that are no longer there, usually because the app was uninstalled. They take almost no space, and Poo leaves them alone.")
+                Text("macOS keeps trying to start programs that are no longer there, usually because the app was uninstalled. They take almost no space. Removing them moves them to the Trash.")
                     .foregroundStyle(.secondary)
                 Button {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
@@ -152,8 +166,90 @@ struct UnusedAppsView: View {
                 }
                 .padding(.vertical, 2)
             }
+            Button("Remove Startup Items…") {
+                pickedStartup = Set(startupItems.map(\.id))
+                confirmingStartup = true
+            }
+            .disabled(working)
         } header: {
             Text("Startup items with nothing to start")
+        }
+    }
+
+    private var startupSheet: some View {
+        let items = startupItems.filter { pickedStartup.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Remove these startup items?").textStyle(.title3, weight: .semibold)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(startupItems) { item in
+                        Toggle(isOn: Binding(get: { pickedStartup.contains(item.id) }, set: { on in
+                            if on { pickedStartup.insert(item.id) } else { pickedStartup.remove(item.id) }
+                        })) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(verbatim: item.name)
+                                    Text(verbatim: item.label).textStyle(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if item.scope != "user" {
+                                    Text("For all users").textStyle(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+            }
+            .frame(maxHeight: 180)
+            .disabled(working)
+            if items.contains(where: { $0.scope != "user" }) {
+                Text("macOS will ask for your password to remove the ones for all users.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { confirmingStartup = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(working)
+                Button("Move to Trash") {
+                    working = true
+                    Task { await removeStartup(items) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(items.isEmpty || working)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .interactiveDismissDisabled(working)
+    }
+
+    private func removeStartup(_ items: [StartupList.Item]) async {
+        defer {
+            startupRefresh += 1
+            confirmingStartup = false
+            working = false
+        }
+        var args = ["startup", "remove", "--yes"]
+        if items.contains(where: { $0.scope != "user" }) {
+            args += ["--admin", "--prompt", String(localized: "Poo wants to remove startup items for all users whose program is gone.")]
+        }
+        args += items.map(\.plist)
+        do {
+            let result = try await PooCLI.json(StartupRemoval.self, args)
+            let n = result.trashed.count
+            if n > 0 && !result.dry_run {
+                store.flash(String(localized: "Moved \(n) startup items to the Trash"))
+            }
+            let errors = result.skipped.filter { $0.error != "cancelled" }.map { skipped in
+                let name = items.first { $0.plist == skipped.path }?.name ?? skipped.path
+                return "\(name): \(skipped.error)"
+            }
+            if !errors.isEmpty { store.error = errors.joined(separator: "\n") }
+        } catch {
+            store.error = (error as? PooCLI.Failure)?.message ?? error.localizedDescription
         }
     }
 
