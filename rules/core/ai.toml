@@ -448,6 +448,38 @@ stacks = ["ai", "cursor"]
 description = "Superseded cursor-agent builds; the active one and the newest other are kept."
 
 [[rule]]
+id = "cursor.app-agent-versions"
+name = "Old agent versions in Cursor"
+bucket = "ai"
+group = "Agent CLIs"
+kind = "provider"
+provider = "versions"
+params.path = "~/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/share/cursor-agent/versions"
+params.active = ["~/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/bin/cursor-agent"]
+params.keep = 0
+cost = "none"
+action = "delete"
+min_age_days = 7
+running_apps = ["Cursor"]
+tags = ["ai", "agent", "cursor", "old-versions"]
+stacks = ["ai", "cursor"]
+description = "Superseded cursor-agent builds the Cursor app keeps for itself, apart from the command-line install; the active one stays."
+
+[[rule]]
+id = "cursor.app-agent-downloads"
+name = "Cursor agent download leftovers"
+bucket = "ai"
+group = "Agent CLIs"
+kind = "path"
+paths = ["~/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/cursor-agent-*.tar.gz"]
+cost = "none"
+min_age_days = 7
+running_apps = ["Cursor"]
+tags = ["ai", "agent", "cursor", "downloads"]
+stacks = ["ai", "cursor"]
+description = "Archives of cursor-agent builds the Cursor app downloaded and did not remove after unpacking."
+
+[[rule]]
 id = "cursor.agent-history"
 name = "Cursor agent chats"
 bucket = "ai"

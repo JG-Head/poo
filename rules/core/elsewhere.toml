@@ -76,6 +76,20 @@ description = "Movies and shows downloaded in the TV app."
 recommend = "Remove downloads in the TV app (Library > Downloaded), or turn on Optimize Storage in its settings."
 
 [[rule]]
+id = "aware.cursor-snapshots"
+name = "Cursor checkpoints"
+bucket = "elsewhere"
+group = "Editors"
+kind = "path"
+paths = ["~/Library/Application Support/Cursor/snapshots"]
+cost = "data"
+running_apps = ["Cursor"]
+tags = ["awareness", "cursor"]
+stacks = ["cursor"]
+description = "Copies of your projects' files that Cursor keeps to undo what its agent changed."
+recommend = "Cursor manages these: its database points at them, so removing files by hand can break restoring a checkpoint."
+
+[[rule]]
 id = "aware.steam-games"
 name = "Steam games"
 bucket = "elsewhere"

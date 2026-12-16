@@ -29,6 +29,21 @@ description = "Compiled Metal shaders each app keeps in your private cache folde
 recommend = "Only your own folder is readable, so other users' caches never show up. Small ones are skipped to keep the list short."
 
 [[rule]]
+id = "macos.aerial-videos"
+name = "Aerial wallpaper videos"
+bucket = "system"
+group = "macOS"
+kind = "path"
+paths = ["~/Library/Application Support/com.apple.wallpaper/aerials/videos/*.mov"]
+cost = "redownload"
+tier = "review"
+min_bytes = 50000000
+tags = ["macos", "wallpaper", "media"]
+stacks = ["macos"]
+description = "Moving wallpapers and screen savers macOS downloaded, one file each."
+recommend = "Keep the one you use now: macOS downloads it again when it needs it. The others come back if you pick them in System Settings > Wallpaper."
+
+[[rule]]
 id = "macos.webkit-cache-storage"
 name = "WebKit cache storage of apps"
 bucket = "system"
