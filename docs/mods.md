@@ -184,6 +184,14 @@ Every item carries `risks`. Each risk names the mode that may clean it anyway:
 Status labels people see: junk, unused (cold), idle, in use (warm), active now (hot), check
 first (review), kept (protected).
 
+A clean looks again at what changed since the scan, so a folder used since is not cleaned by
+the tier the scan gave it: a file inside it modified within `scan.hot_minutes` is `recent`
+(`--include-in-use`), and one modified since the scan, longer ago, makes it at least warm, so
+a run capped below warm (an agent's autonomy tier, a schedule) leaves it. Junk is only looked
+at when its rule lists what sat untouched (`min_age_days`) or it keeps items inside it; then
+any change since the scan needs `--include-in-use`. A folder poo cannot read all of, or not
+within 20 seconds, counts as used.
+
 ## Hints
 
 Agents and scripts can tell poo what they made. A hint informs; it never decides alone.
@@ -462,7 +470,7 @@ idle_days = 3
 pace = "default"               # relaxed doubles every window, eager halves
 threads = 0                    # scan threads; 0 is half the logical cores (POO_SCAN_THREADS overrides)
 low_priority = true            # `poo watch` scans yield CPU and disk to your work (macOS)
-mcp_wait_seconds = 20          # agents wait this long for a scan, then get the last report (cleans: busy)
+mcp_wait_seconds = 20          # agents wait this long for a scan, then get the last report (clean by ids: no wait; by plan: busy)
 
 [menubar]
 show = true                    # Poo.app follows these too, live

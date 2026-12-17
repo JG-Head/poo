@@ -1,7 +1,9 @@
 //! An agent's call while another poo holds the scan lock: past `scan.mcp_wait_seconds` it
-//! answers from the last report and says how old it is, a clean refuses instead, and the
-//! answers are current again once the other scan lets go. Runs the real binary against a
-//! throwaway HOME, so nothing real is scanned or touched.
+//! answers from the last report and says how old it is. A clean by ids does not wait: it
+//! cleans what the agent picked from that report, checking each item again (use since the
+//! scan included); a clean by plan answers busy. Answers are current again once the other
+//! scan lets go. Runs the real binary against a throwaway HOME, so nothing real is scanned or
+//! touched.
 #![cfg(target_os = "macos")]
 
 use poo::model::RuleKind;
@@ -42,7 +44,10 @@ fn poo(dir: &Path) -> Command {
     c.env("HOME", dir.join("home"))
         .env("TMPDIR", dir.join("tmp"))
         .env("POO_HOME", dir.join("poo"))
+        .env("POO_CLEAN_ONLY_UNDER", dir.join("home/dev"))
         .env("POO_NO_UPDATE_CHECK", "1")
+        .env("POO_NO_TELEMETRY", "1")
+        .env_remove("POO_READ_ONLY")
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("XDG_STATE_HOME")
         .env_remove("POO_CONFIG_DIR")
@@ -59,21 +64,26 @@ fn stale_note(v: &Value) -> Option<String> {
 fn sandbox(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("poo-mcp-busy-{}-{}", name, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    for d in ["home", "tmp", "poo/config", "root/app/src"] {
+    for d in ["tmp", "poo/config", "home/dev/app/src", "home/dev/app/target/debug"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
     }
     let dir = std::fs::canonicalize(dir).unwrap();
-    std::fs::write(dir.join("root/app/Cargo.toml"), "[package]\n").unwrap();
-    let target = dir.join("root/app/target");
-    std::fs::create_dir_all(target.join("debug")).unwrap();
+    let app = dir.join("home/dev/app");
+    std::fs::write(app.join("Cargo.toml"), "[package]\n").unwrap();
+    let target = app.join("target");
     std::fs::write(target.join("debug/a.bin"), vec![7u8; 2_000_000]).unwrap();
+    // Untouched for 60 days: an unused build anything may clean.
+    let old = std::time::SystemTime::now() - Duration::from_secs(60 * 86400);
+    for p in [target.join("debug/a.bin"), app.join("Cargo.toml"), target.join("debug"), target.clone(), app.join("src"), app.clone()] {
+        std::fs::File::open(&p).unwrap().set_times(std::fs::FileTimes::new().set_accessed(old).set_modified(old)).unwrap();
+    }
     let cat = poo::catalog::load(&poo::config::Config::default());
     let off: Vec<String> = cat.rules.iter().filter(|r| r.kind == RuleKind::Provider && !r.id.starts_with("git.")).map(|r| format!("{:?}", r.id)).collect();
     std::fs::write(
         dir.join("poo/config/config.toml"),
         format!(
             "roots = [{:?}]\ndisabled_rules = [{}]\n[scan]\nmin_item_bytes = 1000000\nfresh_seconds = 1\nmcp_wait_seconds = 1\n",
-            dir.join("root").to_string_lossy(),
+            dir.join("home/dev").to_string_lossy(),
             off.join(", ")
         ),
     )
@@ -167,19 +177,52 @@ fn answers_from_the_last_report_while_another_scan_runs() {
     assert_eq!(overview["isError"], false, "{}", overview);
     assert!(stale_note(&overview).is_some(), "{}", overview);
 
-    // A clean never picks from it, by plan or with ids picked from it.
     let listed = s.call("list_items", json!({}));
     assert!(stale_note(&listed).is_some(), "{}", listed);
     let ours = |i: &&Value| i["path"].as_str().is_some_and(|p| p.starts_with(&*dir.to_string_lossy()));
     let ids: Vec<Value> = listed["structuredContent"]["items"].as_array().unwrap().iter().filter(ours).map(|i| i["id"].clone()).collect();
-    assert!(!ids.is_empty(), "{}", listed);
-    // Dry runs: the report is picked before dry_run matters, and a test never risks the disk.
-    for args in [json!({"plan": "stale"}), json!({"ids": ids})] {
-        let clean = s.call("clean", args);
-        assert_eq!(clean["structuredContent"]["status"], "busy", "{}", clean);
-        assert!(clean["structuredContent"]["message"].as_str().unwrap().contains("nothing was cleaned"), "{}", clean);
-    }
+    assert_eq!(ids, vec![json!(item_id(&dir, &target))], "{}", listed);
+    let status = |v: &Value| v["structuredContent"]["results"][0]["status"].as_str().unwrap_or_default().to_string();
+    let reason = |v: &Value| v["structuredContent"]["results"][0]["reason"].as_str().unwrap_or_default().to_string();
+
+    // A plan is planned again, and never from a report being replaced: busy.
+    let clean = s.call("clean", json!({"plan": "stale"}));
+    assert_eq!(clean["structuredContent"]["status"], "busy", "{}", clean);
+    assert!(clean["structuredContent"]["message"].as_str().unwrap().contains("nothing was cleaned"), "{}", clean);
+
+    // Ids the agent picked from that report: no wait, each item checked again, and it says so.
+    let t = Instant::now();
+    let clean = s.call("clean", json!({"ids": ids}));
+    assert!(t.elapsed() < Duration::from_secs(1), "waited {:?}", t.elapsed());
+    assert_eq!(status(&clean), "would-clean", "{}", clean);
+    let note = stale_note(&clean).unwrap_or_else(|| panic!("a clean from the last report must say so: {}", clean));
+    assert!(note.contains("from the report poo saved") && note.contains("checked again"), "{}", note);
+
+    // An id that report does not have: busy at once, named, nothing cleaned.
+    let t = Instant::now();
+    let clean = s.call("clean", json!({"ids": [ids[0], "f00d"], "dry_run": false, "approved_by_user": true}));
+    assert!(t.elapsed() < Duration::from_secs(1), "waited {:?}", t.elapsed());
+    assert_eq!(clean["structuredContent"]["status"], "busy", "{}", clean);
+    let msg = clean["structuredContent"]["message"].as_str().unwrap();
+    assert!(msg.contains("`f00d`") && msg.contains("nothing was cleaned"), "{}", msg);
     assert!(target.join("debug/a.bin").exists());
+
+    // Used since that report: refused as it would be after an update.
+    std::fs::write(target.join("debug/b.bin"), "new").unwrap();
+    let clean = s.call("clean", json!({"ids": ids, "dry_run": false, "approved_by_user": true}));
+    assert_eq!(status(&clean), "skipped", "{}", clean);
+    assert!(reason(&clean).contains("since the scan") && reason(&clean).contains("in-use"), "{}", clean);
+    assert!(target.join("debug/a.bin").exists());
+
+    // Unused again (that file went): cleaned now, while the other scan still runs.
+    std::fs::remove_file(target.join("debug/b.bin")).unwrap();
+    let t = Instant::now();
+    let clean = s.call("clean", json!({"ids": ids, "dry_run": false, "approved_by_user": true}));
+    assert!(t.elapsed() < Duration::from_secs(5), "waited {:?}", t.elapsed());
+    assert_eq!(status(&clean), "cleaned", "{}", clean);
+    assert!(!target.exists());
+    // The saved report is the other scan's to write until it lets go.
+    assert!(saved_report(&dir)["items"].as_array().unwrap().iter().any(|i| i["id"] == ids[0]), "wrote the report over another poo's scan");
 
     // The other scan lets go: the update that was waiting runs, and answers are current.
     drop(lock);
@@ -191,6 +234,12 @@ fn answers_from_the_last_report_while_another_scan_runs() {
             break;
         }
         assert!(Instant::now() < deadline, "still answering from the last report a minute after the lock was let go: {}", v);
+    }
+    // ...and what was cleaned is gone from the saved report.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while saved_report(&dir)["items"].as_array().unwrap().iter().any(|i| i["id"] == ids[0]) {
+        assert!(Instant::now() < deadline, "the saved report still lists what was cleaned");
+        std::thread::sleep(Duration::from_millis(100));
     }
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);

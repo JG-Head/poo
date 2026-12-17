@@ -341,9 +341,10 @@ fn call_tool(ctx: &mut Ctx, name: &str, a: &Value) -> Result<Value> {
                 Some(keys) => ops::report_for_ids(ctx, keys, ScanOptions::default()),
                 None => ops::report_current(ctx, ScanOptions::default()),
             };
-            // Never from a report an update is still replacing: busy, like another clean.
+            // By ids, from the last report while another scan runs (each item is checked
+            // again); by plan, never from a report an update is still replacing: busy.
             let mut r = match picked {
-                Err(e) if e.is::<crate::scan::ScanBusy>() => {
+                Err(e) if e.is::<crate::scan::ScanBusy>() || e.is::<ops::IdsBusy>() => {
                     return Ok(json!({"status": "busy", "message": format!("{}; nothing was cleaned. Try again in a minute.", e)}));
                 }
                 r => r?,

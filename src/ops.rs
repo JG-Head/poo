@@ -145,28 +145,57 @@ fn bounded(ctx: &Ctx, cached: Option<Report>, opts: ScanOptions, budget: std::ti
 /// The report to clean picked items from. Items picked by id come from a report someone just
 /// looked at, so the cached one (within `scan.cache_minutes`) serves when it has them all:
 /// no walk before the clean, which re-checks each item anyway (its rule still matches, the
-/// floor, guards, running builds and apps, agents and recent git activity in worktrees). A
-/// cached report older than a couple of minutes is first brought up to date from the
-/// file-change journal, which only measures what changed; when the journal cannot help, the
-/// cached one still serves. Missing ids or an old cache fall back to `report`.
+/// floor, guards, running builds and apps, agents, recent git activity in worktrees, and use
+/// since the scan: `recent::admit`). A cached report older than a couple of minutes is first
+/// brought up to date from the file-change journal, which only measures what changed; when
+/// the journal cannot help, the cached one still serves. Missing ids or an old cache fall back
+/// to `report`.
+///
+/// In an MCP server while another scan runs, the cached report serves as it is, with a note
+/// (`take_stale_note`): an agent picked these ids from it (`report` answers from it while a
+/// scan runs), the clean touches only them, and checks each again as it would after an
+/// update. An id it does not know answers busy at once; an older report waits for the scan.
 pub fn report_for_ids(ctx: &Ctx, keys: &[String], opts: ScanOptions) -> Result<Report> {
-    // An agent may have picked the ids from the last report while an update ran (`report`
-    // answered from it). Its clean waits for that update, or is busy: it never takes items as
-    // a report being replaced has them.
+    let recent = scan::load_report().filter(|r| r.version == crate::VERSION && now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60);
     if scan::wait_budget().is_some() && (update_running() || scan::scan_running()) {
-        return report_current(ctx, opts);
+        let Some(r) = recent else { return report_current(ctx, opts) };
+        let busy = scan::ScanBusy(scan::scan_holder());
+        let unknown: Vec<String> = keys.iter().filter(|k| find_item(&r, k).is_none()).cloned().collect();
+        if !unknown.is_empty() {
+            return Err(IdsBusy { unknown, age: now() - r.scanned_at, busy }.into());
+        }
+        let note = format!(
+            "{}, so these items are from the report poo saved {} ago; each was checked again before cleaning (its rule, the safety floor, running builds and apps, use since the scan)",
+            busy,
+            crate::util::ago_secs(now() - r.scanned_at)
+        );
+        STALE.with(|s| *s.borrow_mut() = Some(note));
+        return Ok(r);
     }
-    let cached = scan::load_report().filter(|r| {
-        r.version == crate::VERSION
-            && now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60
-            && keys.iter().all(|k| find_item(r, k).is_some())
-    });
-    match cached {
+    match recent.filter(|r| keys.iter().all(|k| find_item(r, k).is_some())) {
         Some(r) if now() - r.scanned_at < IDS_FRESH_SECS => Ok(r),
         Some(r) => update_for_ids(ctx, r, &opts),
         None => report_current(ctx, opts),
     }
 }
+
+/// A clean by ids while another scan runs, with ids the last report does not have: it may be
+/// a folder that scan is finding, so nothing is cleaned and nothing is waited for.
+#[derive(Debug)]
+pub struct IdsBusy {
+    pub unknown: Vec<String>,
+    pub age: i64,
+    pub busy: scan::ScanBusy,
+}
+
+impl std::fmt::Display for IdsBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ids: Vec<String> = self.unknown.iter().map(|k| format!("`{}`", k)).collect();
+        write!(f, "no item {} in the report poo saved {} ago, and {}", ids.join(", "), crate::util::ago_secs(self.age), self.busy)
+    }
+}
+
+impl std::error::Error for IdsBusy {}
 
 /// The journal update before a clean by ids, in its turn with other scans (`refresh`): it
 /// saves the report and index another poo may be writing. One that saved meanwhile serves.
@@ -288,18 +317,55 @@ pub fn make_plan(ctx: &Ctx, r: &Report, id: &str, target: Option<u64>, f: &Filte
     Ok(plan::evaluate(&p, r, f, target, &ctx.cat, adm))
 }
 
-/// Removes cleaned items from the cached report so follow-up commands stay accurate.
+/// Removes cleaned items from the cached report so follow-up commands stay accurate, and
+/// from the saved report and index, in its turn with other scans (`save_cleaned`).
 pub fn forget_cleaned(ctx: &Ctx, r: &mut Report, res: &crate::clean::CleanResult) {
-    let gone: std::collections::HashSet<&str> =
+    let gone: Vec<String> =
         res.results
             .iter()
             // Already gone (removed outside poo since the scan) is just as gone: never offer it again.
             .filter(|x| x.status == "cleaned" || x.reason.as_deref() == Some(crate::clean::GONE))
-            .map(|x| x.path.as_str())
+            .map(|x| x.path.clone())
             .collect();
     if gone.is_empty() {
         return;
     }
+    drop_paths(ctx, r, &gone);
+    // An agent's clean from the last report while another scan runs answers now; the report
+    // and index are updated once that scan lets go.
+    if scan::wait_budget().is_some() && (update_running() || scan::scan_running()) {
+        let mine = r.clone();
+        std::thread::spawn(move || {
+            if let Ok(ctx) = Ctx::load() {
+                save_cleaned(&ctx, mine, &gone);
+            }
+        });
+    } else {
+        save_cleaned(ctx, r.clone(), &gone);
+    }
+}
+
+/// Saves the report without cleaned paths, under the scan lock: a scan that saved one after
+/// the report the clean picked from has them dropped from its own, never replaced by an
+/// older one.
+fn save_cleaned(ctx: &Ctx, mine: Report, gone: &[String]) {
+    let _lock = match scan::scan_turn(false) {
+        scan::ScanTurn::Go(lock) => lock,
+        scan::ScanTurn::Done(r) => unreachable!("never reuses: {}", r.scanned_at),
+    };
+    let r = match scan::load_report() {
+        Some(mut newer) if newer.scanned_at > mine.scanned_at => {
+            drop_paths(ctx, &mut newer, gone);
+            newer
+        }
+        _ => mine,
+    };
+    let _ = scan::save_report(&r);
+    scan::forget_in_index(gone);
+}
+
+fn drop_paths(ctx: &Ctx, r: &mut Report, gone: &[String]) {
+    let gone: std::collections::HashSet<&str> = gone.iter().map(|g| g.as_str()).collect();
     // Items a cleaned folder kept (`inner`) are still there.
     let stayed: std::collections::HashSet<String> = r
         .items
@@ -331,8 +397,6 @@ pub fn forget_cleaned(ctx: &Ctx, r: &mut Report, res: &crate::clean::CleanResult
     }
     r.disk = crate::fsutil::disk_info(&crate::util::home());
     refresh_plans(ctx, r);
-    let _ = scan::save_report(r);
-    scan::forget_in_index(&gone.iter().map(|g| g.to_string()).collect::<Vec<_>>());
 }
 
 pub fn worktrees(r: &Report) -> Value {

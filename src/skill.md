@@ -14,9 +14,10 @@ item gets a tier that says how much regret cleaning it causes.
 ## Rules for you
 
 - Never delete files yourself (`rm`, `git clean`, `docker system prune`...).
-  Clean through poo: it re-checks each item right before deleting, skips
-  worktrees with uncommitted changes (with `--include-in-use` it stashes them
-  first), skips anything a running build may be using and never leaves its safety floor.
+  Clean through poo: it re-checks each item right before deleting (anything used
+  since the scan needs `--include-in-use`), skips worktrees with uncommitted changes
+  (with `--include-in-use` it stashes them first), skips anything a running build may be
+  using and never leaves its safety floor.
 - Junk and cold items may be cleaned when the user asked you to free space or clean.
   Idle and warm items need the user's OK unless `poo config get agents.auto_clean_max_tier`
   allows them. Hot, review and protected items: show them and let the user decide.
@@ -147,7 +148,9 @@ and `recover`, and `configure` changes that loosen safety answer `needs_approval
 same way. Pass `approved_by_user: true` only after the user saw that exact preview and
 said yes.
 While a scan is still running, a tool answers from the last report and the first of its
-`warnings` says how old that is; `clean` then answers `busy` and cleans nothing.
+`warnings` says how old that is. `clean` with ids picked from it does not wait: it checks
+each item again (used since the scan, a running build...) and skips what no longer holds.
+`clean` by plan, or with an id that report lacks, answers `busy` and cleans nothing.
 A clean returns as soon as folders are moved aside; `erasing_bytes` in its result is
 what a background erase is still freeing, so `disk_free_after` catches up seconds later.
 
