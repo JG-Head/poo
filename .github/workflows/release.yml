@@ -97,6 +97,32 @@ jobs:
           name: cli-${{ matrix.target }}
           path: poo-${{ matrix.target }}.tar.gz
 
+  # The Windows CLI (experimental: scan and report only), a zip for install.ps1. Not signed.
+  # Linked statically, so poo.exe needs no Visual C++ runtime. ci.yml packages it the same way.
+  cli-windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: scripts/stamp-version.sh "${{ needs.version.outputs.version }}"
+        shell: bash
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+      - run: scripts/package-windows.ps1 -Version "${{ needs.version.outputs.version }}"
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-x86_64-pc-windows-msvc
+          path: poo-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+
   # Poo.app (universal) and the macOS CLI tarballs: Developer ID signed, notarized and
   # stapled when the secrets exist, ad-hoc signed otherwise.
   app:
@@ -230,7 +256,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, cli, app]
+    needs: [version, cli, cli-windows, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -258,11 +284,13 @@ jobs:
 
           **CLI only**: \`curl -fsSL poo.morajabi.com/install | sh\`, or a tarball below. Checksums in \`SHA256SUMS\`.
 
+          **Windows CLI** (experimental: scans and reports, deletes nothing): \`poo-x86_64-pc-windows-msvc.zip\`, or \`install.ps1\` from the repository.
+
           ### Changes
           ${changes:-- Maintenance}
           NOTES
           python3 scripts/release-manifest.py "$VERSION" "$base" artifacts > artifacts/latest.json
-          (cd artifacts && sha256sum *.tar.gz Poo.app.zip latest.json $(ls appcast.xml 2>/dev/null) > SHA256SUMS)
+          (cd artifacts && sha256sum *.tar.gz poo-*-windows-*.zip Poo.app.zip latest.json $(ls appcast.xml 2>/dev/null) > SHA256SUMS)
           cat artifacts/latest.json artifacts/SHA256SUMS
           [ -f artifacts/appcast.xml ] || echo "::warning::no appcast.xml in this release (SPARKLE_PRIVATE_KEY missing)"
       - name: publish the release
@@ -272,7 +300,7 @@ jobs:
           SHA: ${{ needs.version.outputs.sha }}
         run: |
           set -eu
-          files="$(ls artifacts/*.tar.gz artifacts/Poo.app.zip artifacts/latest.json artifacts/SHA256SUMS $(ls artifacts/appcast.xml 2>/dev/null))"
+          files="$(ls artifacts/*.tar.gz artifacts/poo-*-windows-*.zip artifacts/Poo.app.zip artifacts/latest.json artifacts/SHA256SUMS $(ls artifacts/appcast.xml 2>/dev/null))"
           # The releases API sometimes answers 403 for a moment; retry before giving up.
           for i in 1 2 3 4 5; do
             if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
