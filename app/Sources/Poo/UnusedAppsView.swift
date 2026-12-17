@@ -255,6 +255,16 @@ struct UnusedAppsView: View {
 
     // MARK: Rows
 
+    @MainActor private static var iconCache: [String: NSImage] = [:]
+
+    @MainActor private static func icon(for path: String) -> NSImage {
+        if let cached = iconCache[path] { return cached }
+        let img = NSWorkspace.shared.icon(forFile: path)
+        if iconCache.count >= 256 { iconCache.removeAll(keepingCapacity: true) }
+        iconCache[path] = img
+        return img
+    }
+
     private func row(_ a: InstalledApp) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -263,7 +273,7 @@ struct UnusedAppsView: View {
                 }))
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                Image(nsImage: NSWorkspace.shared.icon(forFile: a.path)).resizable().frame(width: 28, height: 28)
+                Image(nsImage: Self.icon(for: a.path)).resizable().frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: a.name).textStyle(.body).lineLimit(1)
                     Text(verbatim: summary(a)).textStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -350,7 +360,7 @@ struct UnusedAppsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(items) { a in
                         HStack {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: a.path)).resizable().frame(width: 16, height: 16)
+                            Image(nsImage: Self.icon(for: a.path)).resizable().frame(width: 16, height: 16)
                             Text(verbatim: a.name)
                             Spacer()
                             Text(Fmt.bytes(a.bytes + a.settingsBytes + (withData ? a.dataBytes : 0))).monospacedDigit().foregroundStyle(.secondary)

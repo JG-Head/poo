@@ -17,6 +17,7 @@ struct MenuBarView: View {
     @State private var topHeight: CGFloat = 0
     @State private var middleHeight: CGFloat?
     @State private var bottomHeight: CGFloat = 0
+    @State private var panelVisible = false
     private var config: MenubarSettings { store.menubar }
 
     var body: some View {
@@ -71,12 +72,14 @@ struct MenuBarView: View {
             }
         }
         .onAppear {
+            panelVisible = true
             store.live?.panelOpened()
             if showsMonitor || showsUsage { monitor.start() }
             if showsUsage { ProcessAdvisor.shared.start() }
             if showsAI { AIUsageMonitor.shared.panelOpened() }
         }
         .onDisappear {
+            panelVisible = false
             monitor.stop()
             ProcessAdvisor.shared.stop()
         }
@@ -328,11 +331,20 @@ struct MenuBarView: View {
     private var footerControls: some View {
         HStack(spacing: 10) {
             if let r = store.report {
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                    Text(store.refreshing || store.scanning ? "Analyzing…" : "Analyzed \(FreshnessLabel.age(r.scannedAt, now: ctx.date))")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Group {
+                    if panelVisible {
+                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                            Text(store.refreshing || store.scanning ? "Analyzing…" : "Analyzed \(FreshnessLabel.age(r.scannedAt, now: ctx.date))")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text(store.refreshing || store.scanning ? "Analyzing…" : "Analyzed \(FreshnessLabel.age(r.scannedAt, now: .now))")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .textStyle(.caption)
             }

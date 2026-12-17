@@ -7,7 +7,6 @@ struct PooApp: App {
     @State private var updater: Updater
     @State private var nav = Navigation()
     @AppStorage("showInMenuBar") private var showInMenuBar = true
-    @AppStorage(TextSize.key) private var textSize = TextSize.standard.rawValue
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
@@ -45,90 +44,7 @@ struct PooApp: App {
         }
         .defaultSize(width: 1120, height: 740)
         .commands {
-            CommandGroup(replacing: .appInfo) {
-                Button("About Poo") { AboutPanel.show() }
-            }
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { updater.checkForUpdates() }
-                    .disabled(!updater.enabled || !updater.canCheck)
-                Button("Set Up Poo…") { delegate.show("onboarding", title: String(localized: "Set Up Poo")) }
-                Button("Install Command-Line Tool…") { CommandLineTool.install() }
-            }
-            CommandGroup(before: .toolbar) {
-                Button("Refresh") {
-                    if nav.section == .map { nav.mapRefreshes += 1 } else { Task { await store.scan() } }
-                }
-                    .keyboardShortcut("r")
-                    .disabled(store.scanning && nav.section != .map)
-                Button("Rescan Everything") { Task { await store.scan(full: true) } }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
-                    .disabled(store.scanning)
-                Divider()
-                let size = TextSize(rawValue: textSize) ?? .standard
-                Button("Make Text Bigger") { size.step(1).map(TextSize.set) }
-                    .keyboardShortcut("+")
-                    .disabled(size.step(1) == nil)
-                Button("Make Text Smaller") { size.step(-1).map(TextSize.set) }
-                    .keyboardShortcut("-")
-                    .disabled(size.step(-1) == nil)
-                Button("Actual Size") { TextSize.set(.standard) }
-                    .keyboardShortcut("0")
-                    .disabled(size == .standard)
-                Divider()
-            }
-            CommandGroup(replacing: .help) {
-                Button("Poo on GitHub") { NSWorkspace.shared.open(AboutPanel.github) }
-                Button("Report a Problem…") { ProblemReport.start() }
-                    .disabled(ProblemReport.state.open)
-            }
-            CommandGroup(after: .textEditing) {
-                Button("Find") { AppDelegate.focusToolbarSearch() }
-                    .keyboardShortcut("f")
-            }
-            CommandGroup(before: .sidebar) {
-                ForEach(Array(Navigation.menuSections.enumerated()), id: \.offset) { idx, s in
-                    Button(s.title) { go(s.section) }
-                        .keyboardShortcut(Navigation.shortcut(idx))
-                }
-                Divider()
-                Button(nav.inspector ? "Hide Inspector" : "Show Inspector") {
-                    go(.browse)
-                    nav.inspector.toggle()
-                }
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                Divider()
-            }
-            CommandMenu("Clean") {
-                let notInUse = store.notInUse
-                Button("Clean Not in Use…") { nav.review(plan: "stale"); delegate.show("main", title: "Poo") }
-                    .keyboardShortcut("k", modifiers: [.command, .shift])
-                    .disabled(notInUse.isEmpty || store.busy)
-                Button("Clean Selection…") { nav.review(items: store.selectedItems); delegate.show("main", title: "Poo") }
-                    .keyboardShortcut(.delete, modifiers: .command)
-                    .disabled(store.selection.isEmpty || store.busy)
-                Divider()
-                Button("Select All Not in Use") { store.select(notInUse, true) }
-                    .keyboardShortcut("a", modifiers: [.command, .option])
-                    .disabled(notInUse.isEmpty)
-                Button("Deselect All") { store.select(store.selectedItems, false) }
-                    .keyboardShortcut("a", modifiers: [.command, .shift])
-                    .disabled(store.selection.isEmpty)
-                Divider()
-                Menu("Bigger Cleanups") {
-                    ForEach(store.report?.plans.filter { $0.id != "stale" && $0.id != "emergency" } ?? []) { p in
-                        Button("\(p.displayName) · \(Fmt.bytes(p.bytes))…") { nav.review(plan: p.id); delegate.show("main", title: "Poo") }
-                            .disabled(p.count == 0)
-                    }
-                    Divider()
-                    ForEach([10, 20, 50, 100], id: \.self) { gb in
-                        Button("Free up to \(gb) GB…") {
-                            nav.review(plan: "emergency", free: UInt64(gb) * 1_000_000_000)
-                            delegate.show("main", title: "Poo")
-                        }
-                    }
-                }
-                .disabled(store.report == nil || store.busy)
-            }
+            PooCommands(store: store, updater: updater, nav: nav, delegate: delegate)
         }
 
         Window("Set Up Poo", id: "onboarding") {
@@ -181,7 +97,103 @@ struct PooApp: App {
     }
 }
 
-extension PooApp {
+/// Menu bar commands isolated in their own `Commands` struct so changes to `store` or `nav`
+/// never invalidate `PooApp.body` (which would rebuild the scene graph and re-instantiate
+/// closed window views such as `OnboardingView`).
+private struct PooCommands: Commands {
+    var store: Store
+    var updater: Updater
+    var nav: Navigation
+    var delegate: AppDelegate
+    @AppStorage(TextSize.key) private var textSize = TextSize.standard.rawValue
+
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Poo") { AboutPanel.show() }
+        }
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { updater.checkForUpdates() }
+                .disabled(!updater.enabled || !updater.canCheck)
+            Button("Set Up Poo…") { delegate.show("onboarding", title: String(localized: "Set Up Poo")) }
+            Button("Install Command-Line Tool…") { CommandLineTool.install() }
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Refresh") {
+                if nav.section == .map { nav.mapRefreshes += 1 } else { Task { await store.scan() } }
+            }
+                .keyboardShortcut("r")
+                .disabled(store.scanning && nav.section != .map)
+            Button("Rescan Everything") { Task { await store.scan(full: true) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(store.scanning)
+            Divider()
+            let size = TextSize(rawValue: textSize) ?? .standard
+            Button("Make Text Bigger") { size.step(1).map(TextSize.set) }
+                .keyboardShortcut("+")
+                .disabled(size.step(1) == nil)
+            Button("Make Text Smaller") { size.step(-1).map(TextSize.set) }
+                .keyboardShortcut("-")
+                .disabled(size.step(-1) == nil)
+            Button("Actual Size") { TextSize.set(.standard) }
+                .keyboardShortcut("0")
+                .disabled(size == .standard)
+            Divider()
+        }
+        CommandGroup(replacing: .help) {
+            Button("Poo on GitHub") { NSWorkspace.shared.open(AboutPanel.github) }
+            Button("Report a Problem…") { ProblemReport.start() }
+                .disabled(ProblemReport.state.open)
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find") { AppDelegate.focusToolbarSearch() }
+                .keyboardShortcut("f")
+        }
+        CommandGroup(before: .sidebar) {
+            ForEach(Array(Navigation.menuSections.enumerated()), id: \.offset) { idx, s in
+                Button(s.title) { go(s.section) }
+                    .keyboardShortcut(Navigation.shortcut(idx))
+            }
+            Divider()
+            Button(nav.inspector ? "Hide Inspector" : "Show Inspector") {
+                go(.browse)
+                nav.inspector.toggle()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            Divider()
+        }
+        CommandMenu("Clean") {
+            let notInUse = store.notInUse
+            Button("Clean Not in Use…") { nav.review(plan: "stale"); delegate.show("main", title: "Poo") }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(notInUse.isEmpty || store.busy)
+            Button("Clean Selection…") { nav.review(items: store.selectedItems); delegate.show("main", title: "Poo") }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(store.selection.isEmpty || store.busy)
+            Divider()
+            Button("Select All Not in Use") { store.select(notInUse, true) }
+                .keyboardShortcut("a", modifiers: [.command, .option])
+                .disabled(notInUse.isEmpty)
+            Button("Deselect All") { store.select(store.selectedItems, false) }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(store.selection.isEmpty)
+            Divider()
+            Menu("Bigger Cleanups") {
+                ForEach(store.biggerPlans) { p in
+                    Button("\(p.displayName) · \(Fmt.bytes(p.bytes))…") { nav.review(plan: p.id); delegate.show("main", title: "Poo") }
+                        .disabled(p.count == 0)
+                }
+                Divider()
+                ForEach([10, 20, 50, 100], id: \.self) { gb in
+                    Button("Free up to \(gb) GB…") {
+                        nav.review(plan: "emergency", free: UInt64(gb) * 1_000_000_000)
+                        delegate.show("main", title: "Poo")
+                    }
+                }
+            }
+            .disabled(!store.hasReport || store.busy)
+        }
+    }
+
     private func go(_ section: Navigation.Section) {
         nav.section = section
         delegate.show("main", title: "Poo")

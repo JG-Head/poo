@@ -82,14 +82,14 @@ struct OnboardingView: View {
     @State private var notify = true
     /// The routine toggles show what's set up, once per visit (Run Setup Again).
     @State private var routinesLoaded = false
-    @State private var loginItem = LoginItem.state
+    @State private var loginItem = LoginItem.State.off
     @State private var loginError: String?
     @State private var working = false
     @State private var cliState = CommandLineTool.State.notInstalled
     /// Why the dev folder list couldn't be read.
     @State private var rootsError: String?
     /// This copy of Poo has no CLI to run.
-    @State private var engineMissing = PooCLI.binary == nil
+    @State private var engineMissing = false
 
     private var fullDiskAccess: Bool { store.fullDiskAccess }
 
@@ -125,6 +125,8 @@ struct OnboardingView: View {
         .animation(.smooth(duration: 0.3), value: step)
         .onAppear {
             LaunchFlow.run(openWindow)
+            loginItem = LoginItem.state
+            engineMissing = PooCLI.binary == nil
             if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--onboarding-step=") }),
                let n = Int(arg.split(separator: "=").last ?? ""), let s = Step(rawValue: n) {
                 step = s
