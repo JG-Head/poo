@@ -56,7 +56,7 @@ jobs:
   # "Windows"); tests that clean or need Unix are skipped there with the reason.
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -68,6 +68,31 @@ jobs:
       - run: cargo test --all-targets
       - name: core mods load without errors
         run: cargo run --quiet -- mods validate --text
+      # The release's Windows packaging (release.yml, cli-windows), then install.ps1 against
+      # it from a local server, in a throwaway install folder.
+      - name: release zip builds, and install.ps1 installs it
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit 1 }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $zip = scripts/package-windows.ps1 -Version $version -Out "$env:RUNNER_TEMP\release"
+          $sum = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content "$env:RUNNER_TEMP\release\SHA256SUMS" "$sum  $(Split-Path -Leaf $zip)"
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--directory', "$env:RUNNER_TEMP\release" -PassThru
+          Start-Sleep 2
+          $env:POO_RELEASES_URL = 'http://127.0.0.1:8765'
+          $env:POO_INSTALL_DIR = "$env:RUNNER_TEMP\poo-bin"
+          ./install.ps1
+          ./install.ps1  # again, over the first copy
+          $server | Stop-Process
+          $got = & "$env:POO_INSTALL_DIR\poo.exe" --version
+          if ($got -ne "poo $version") { throw "installed poo says '$got'" }
+          $path = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if (@($path -split ';' | Where-Object { $_ -eq $env:POO_INSTALL_DIR }).Count -ne 1) { throw "user PATH: $path" }
 
   # Unit tests plus tests/core.rs, tests/bulk.rs and tests/incremental.rs (macOS only),
   # then the app.
