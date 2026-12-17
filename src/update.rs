@@ -57,6 +57,11 @@ pub fn newer(latest: &str, current: &str) -> bool {
 
 /// Which package manager owns this binary, if any.
 pub fn managed_by(exe: &Path) -> Option<String> {
+    // Windows will not replace a running .exe, and the update unpacks a Unix tarball: the
+    // installer puts the new version in place instead.
+    if cfg!(windows) {
+        return Some("install.ps1 (run it again: poo does not update itself on Windows yet)".into());
+    }
     let s = exe.to_string_lossy();
     // Before Homebrew: the cask links the app's bundled CLI into the brew prefix.
     if s.contains(".app/Contents/") {
@@ -347,6 +352,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "on Windows only the installer updates poo")]
     fn managed() {
         assert!(managed_by(Path::new("/Applications/Poo.app/Contents/Resources/bin/poo")).unwrap().contains("Sparkle"));
         assert!(managed_by(Path::new("/opt/homebrew/Cellar/poo/0.1.3/bin/poo")).unwrap().contains("brew"));

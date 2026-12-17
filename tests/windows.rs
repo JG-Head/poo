@@ -144,3 +144,9 @@ fn deleting_primitives_refuse() {
 fn process_list_is_unknown_so_clean_would_skip() {
     assert!(poo::procs::try_list().is_none());
 }
+
+#[test]
+fn only_the_installer_updates_poo() {
+    let m = poo::update::managed_by(Path::new(r"C:\Users\me\AppData\Local\Programs\poo\poo.exe")).unwrap();
+    assert!(m.contains("install.ps1"), "{}", m);
+}
