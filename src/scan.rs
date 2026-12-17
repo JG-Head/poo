@@ -641,10 +641,14 @@ fn in_scan_pool<T: Send>(cfg: &Config, opts: &ScanOptions, f: impl FnOnce() -> T
 }
 
 pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
+    scan_with_known(cfg, cat, opts).0
+}
+
+fn scan_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSet<PathBuf>) {
     in_scan_pool(cfg, opts, || scan_walk(cfg, cat, opts))
 }
 
-fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
+fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSet<PathBuf>) {
     let started = Instant::now();
     let ctx = SizeCtx::recording(HashMap::new());
     let phase = Mutex::new(String::from("starting"));
@@ -877,10 +881,11 @@ fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
 
     *phase.lock().unwrap_or_else(|e| e.into_inner()) = "classifying".into();
     warnings.extend(blocked_warnings());
+    let known = watched_non_dev(&raws);
     let report = build_report(cfg, cat, raws, found_projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report built");
     report_progress(true);
-    report
+    (report, known)
 }
 
 fn path_label(path: &Path, rule: &Rule) -> String {
@@ -2656,7 +2661,7 @@ fn gated_on(cat: &Catalog) -> Vec<String> {
 static FULL_REASON: Mutex<Option<String>> = Mutex::new(None);
 
 /// Records why an incremental scan falls back to a full walk (`POO_TRACE=1` prints it).
-fn full_walk_because(started: &Instant, reason: String) -> Option<Report> {
+fn full_walk_because<T>(started: &Instant, reason: String) -> Option<T> {
     trace(started, &format!("full walk: {}", reason));
     *FULL_REASON.lock().unwrap() = Some(reason);
     None
@@ -2728,12 +2733,24 @@ pub fn nearest_known(p: &Path, known: &HashSet<PathBuf>) -> Option<PathBuf> {
     None
 }
 
+/// Non-dev item paths from raw scan results, for `poo watch` to recognize changes outside dev roots.
+pub fn watched_non_dev(raws: &[Raw]) -> HashSet<PathBuf> {
+    raws.iter()
+        .filter(|r| !r.is_virtual && r.origin != "walk" && r.origin != "worktree")
+        .map(|r| r.path.clone())
+        .collect()
+}
+
 /// Rescans using the index and the FSEvents journal. None when a full scan is needed.
 pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<Report> {
+    scan_incremental_with_known(cfg, cat, opts).map(|(r, _)| r)
+}
+
+fn scan_incremental_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<(Report, HashSet<PathBuf>)> {
     in_scan_pool(cfg, opts, || scan_incremental_in(cfg, cat, opts))
 }
 
-fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<Report> {
+fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<(Report, HashSet<PathBuf>)> {
     let started = Instant::now();
     if opts.roots.is_some() || opts.no_providers || opts.roots_only {
         return full_walk_because(&started, "partial scan (roots or providers chosen)".into());
@@ -3150,10 +3167,23 @@ fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Optio
     });
     trace(&started, "index");
     warnings.extend(blocked_warnings());
+    let known = watched_non_dev(&raws);
     let mut report = build_report(cfg, cat, raws, projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report");
     report.warnings.retain(|w| !w.is_empty());
-    Some(report)
+    Some((report, known))
+}
+
+/// Incremental scan when possible (else full), returning `(report, was_incremental, non_dev_paths)`
+/// so `poo watch` does not have to re-read and re-parse `index.json` after every update.
+pub fn scan_for_watch(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, bool, HashSet<PathBuf>) {
+    if !opts.full {
+        if let Some((r, known)) = scan_incremental_with_known(cfg, cat, opts) {
+            return (r, true, known);
+        }
+    }
+    let (r, known) = scan_with_known(cfg, cat, opts);
+    (r, false, known)
 }
 
 /// Incremental when possible, full otherwise.
