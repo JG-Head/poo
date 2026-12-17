@@ -109,6 +109,7 @@ h1 b { display: inline-block; font-weight: inherit; white-space: nowrap }
 }
 .availability { color: #78665c; margin: 15px 0 0; font-size: 13px; letter-spacing: -.01em }
 .availability span span { margin: 0 4px }
+.availability a { color: inherit; text-decoration: underline; text-decoration-color: #c9b9ad; text-underline-offset: 2px }
 /* Keep the original keys in flow to size both states, even while fonts load. */
 .actions:has(#terminal:not([hidden])) > :is(a, button) { visibility: hidden }
 #terminal:not([hidden]) {
