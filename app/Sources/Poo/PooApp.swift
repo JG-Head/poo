@@ -432,7 +432,12 @@ struct MenuBarLabel: View {
     var body: some View {
         let cfg = store.menubar
         let warn = store.menubarWarns
-        let text = store.report.map { cfg.text(for: $0) } ?? ""
+        let disk = store.disk
+        let text: String = {
+            guard let disk else { return "" }
+            let notInUse = cfg.shows(.not_in_use) ? store.notInUseBytes : 0
+            return cfg.text(disk: disk, notInUseBytes: notInUse)
+        }()
         let symbol = store.busy ? "wind" : warn ? "exclamationmark.triangle.fill" : "internaldrive"
         Group {
             // The status item lays out a separate image and title with its own wide gap, so icon
@@ -444,7 +449,7 @@ struct MenuBarLabel: View {
                 Image(systemName: symbol)
             }
         }
-        .accessibilityLabel(store.report.map { "Poo, \(Fmt.bytes($0.disk.free)) free" } ?? "Poo")
+        .accessibilityLabel(disk.map { "Poo, \(Fmt.bytes($0.free)) free" } ?? "Poo")
         .help(warn ? "Low on space" : "")
         .task {
             guard !preview else { return }
@@ -456,8 +461,21 @@ struct MenuBarLabel: View {
         }
     }
 
+    private struct RenderKey: Hashable {
+        var symbol: String?
+        var text: String
+        var warn: Bool
+        var scale: CGFloat
+    }
+
+    @MainActor
+    private static var renderCache: [RenderKey: NSImage] = [:]
+
     @MainActor
     static func render(symbol: String?, text: String, warn: Bool) -> NSImage? {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let key = RenderKey(symbol: symbol, text: text, warn: warn, scale: scale)
+        if let cached = renderCache[key] { return cached }
         let font = NSFont.menuBarFont(ofSize: 0)
         let label = HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol) }
@@ -467,9 +485,11 @@ struct MenuBarLabel: View {
         .foregroundStyle(warn ? Color.orange : Color.black)
         .fixedSize()
         let renderer = ImageRenderer(content: label)
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        renderer.scale = scale
         guard let image = renderer.nsImage else { return nil }
         image.isTemplate = !warn
+        if renderCache.count >= 8 { renderCache.removeAll(keepingCapacity: true) }
+        renderCache[key] = image
         return image
     }
 }

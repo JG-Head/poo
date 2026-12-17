@@ -86,15 +86,19 @@ struct MenubarSettings: Codable, Equatable {
 
     /// The status item's text, e.g. "124 GB · 25%".
     func text(for r: Report) -> String {
+        text(disk: r.disk, notInUseBytes: r.notInUseBytes)
+    }
+
+    func text(disk: DiskInfo, notInUseBytes: UInt64) -> String {
         var out: [String] = []
         for p in parts {
             switch p {
             case .icon: continue
-            case .free: out.append(Fmt.bytes(r.disk.free))
+            case .free: out.append(Fmt.bytes(disk.free))
             case .percent_free:
-                let pct = r.disk.total > 0 ? Double(r.disk.free) / Double(r.disk.total) * 100 : 0
+                let pct = disk.total > 0 ? Double(disk.free) / Double(disk.total) * 100 : 0
                 out.append("\(Int(pct.rounded()))%")
-            case .not_in_use: out.append(r.notInUseBytes > 0 ? String(localized: "\(Fmt.bytes(r.notInUseBytes)) to free") : "")
+            case .not_in_use: out.append(notInUseBytes > 0 ? String(localized: "\(Fmt.bytes(notInUseBytes)) to free") : "")
             }
         }
         return out.filter { !$0.isEmpty }.joined(separator: " · ")

@@ -296,7 +296,7 @@ struct CleaningPreview: View {
         }
         .task {
             guard session == nil, let plan = try? await store.plan("stale") else { return }
-            let free = store.report?.disk.free ?? 0
+            let free = store.disk?.free ?? store.report?.disk.free ?? 0
             // fake: simulated dry run. freed: the same simulation shown as a real clean (screenshots).
             let args = CommandLine.arguments
             if args.contains("--preview-cleaning=fake") || args.contains("--preview-cleaning=freed") {

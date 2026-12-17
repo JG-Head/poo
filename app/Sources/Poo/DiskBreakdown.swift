@@ -23,17 +23,18 @@ struct DiskBreakdown {
     /// Poo tracks more than the volume reports as used (data on other volumes).
     var trackedExceedsUsed: Bool
 
-    init(report r: Report) {
+    init(report r: Report, disk: DiskInfo? = nil) {
+        let d = disk ?? r.disk
         let notInUse = r.bytes(for: .notInUse)
         let inUse = r.bytes(for: .inUse)
         let checkKept = r.bytes(for: .needsLook)
         let tracked = notInUse + inUse + checkKept
-        let total = r.disk.total
-        let used = min(r.disk.used, total)
+        let total = d.total
+        let used = min(d.used, total)
         let other = used > tracked ? used - tracked : 0
         self.total = total
         self.used = used
-        self.free = r.disk.free
+        self.free = d.free
         self.tracked = tracked
         self.trackedExceedsUsed = tracked > used
 

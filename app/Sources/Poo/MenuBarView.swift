@@ -93,7 +93,7 @@ struct MenuBarView: View {
             let args = CommandLine.arguments
             if args.contains(where: { $0.hasPrefix("--preview-menu-cleaning") }), store.menuSession == nil, let r = store.report {
                 let items = r.items.filter { $0.status == .notInUse }.sorted { $0.total_bytes > $1.total_bytes }
-                let s = CleanSession.fake(items: items, freeBefore: r.disk.free, speed: 0.3)
+                let s = CleanSession.fake(items: items, freeBefore: store.disk?.free ?? r.disk.free, speed: 0.3)
                 if args.contains("--preview-menu-cleaning=freed") { s.dryRun = false }
                 store.menuSession = s
             }
@@ -415,9 +415,10 @@ struct MenuBarView: View {
         let big = store.bigDownloads.reduce(0) { $0 + $1.total_bytes }
         guard big >= 1_000_000_000 else { return nil }
         let safe = store.menuAreas.reduce(0) { $0 + $1.reclaim }
+        let disk = store.disk ?? r.disk
         // The low-space threshold from Settings (10% by default), even with the tint off.
         let low = store.lowDisk || store.spaceLevel != .ok
-            || config.threshold(total: r.disk.total).map { r.disk.free < $0 } == true
+            || config.threshold(total: disk.total).map { disk.free < $0 } == true
         return low || safe < 1_000_000_000 ? big : nil
     }
 
