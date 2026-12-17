@@ -61,7 +61,7 @@ pub fn newer_than(path: &Path, after: i64, stop_at: i64, skip: &[PathBuf], limit
     if let Some(why) = w.failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
         // A hot file found before the walk gave up still answers.
         let n = w.newest.load(Ordering::Relaxed);
-        return if n >= stop_at { Found::Newer(n) } else { Found::Unknown(why) };
+        return if n != i64::MIN && n >= stop_at { Found::Newer(n) } else { Found::Unknown(why) };
     }
     match w.newest.load(Ordering::Relaxed) {
         i64::MIN => Found::Nothing,
@@ -155,28 +155,39 @@ fn read(dir: &Path) -> Result<Vec<Entry>, String> {
 ///   whose limit is below warm (an agent's autonomy tier, a schedule) leaves it.
 /// - Could not tell: refused below `--include-in-use`, never taken as unused.
 ///
-/// Not walked: items whose tier never depended on use (junk: nothing to rebuild; check first
-/// and kept: only cleaned when picked), hot ones (their `recent` risk already asks for
-/// `--include-in-use`), and things that are not on disk.
-pub fn admit(item: &Item, opts: &CleanOptions) -> Result<Vec<String>, String> {
-    if item.path.contains("://") || matches!(item.tier, Tier::Junk | Tier::Hot | Tier::Review | Tier::Protected) {
+/// Junk does not depend on use (nothing to rebuild), except where its rule lists only what
+/// sat untouched for a while (`min_age_days`, temp files) or it keeps items inside it
+/// (`inner`, chosen at scan time): those are refused after any change since the scan, below
+/// `--include-in-use`. Not walked: check first and kept (only cleaned when picked), hot items
+/// (their `recent` risk already asks for `--include-in-use`), and things not on disk.
+pub fn admit(item: &Item, rule: Option<&crate::catalog::Rule>, opts: &CleanOptions) -> Result<Vec<String>, String> {
+    if item.path.contains("://") || matches!(item.tier, Tier::Hot | Tier::Review | Tier::Protected) {
         return Ok(vec![]);
     }
-    let baseline = item.last_used.unwrap_or(i64::MIN);
-    let t = now();
-    let hot_at = t - opts.hot_minutes as i64 * 60;
-    let skip: Vec<PathBuf> = item
+    let inner: Vec<PathBuf> = item
         .meta
         .get("inner")
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
         .unwrap_or_default();
-    let found = newer_than(Path::new(&item.path), baseline, hot_at, &skip, WALK_LIMIT);
+    let junk = item.tier == Tier::Junk;
+    if junk && inner.is_empty() && rule.map_or(true, |r| r.min_age_days == 0) {
+        return Ok(vec![]);
+    }
+    let baseline = item.last_used.unwrap_or(i64::MIN);
+    let t = now();
+    let hot_at = t - opts.hot_minutes as i64 * 60;
+    // Junk that changed at all no longer matches what the scan chose, so stop at any change.
+    let stop_at = if junk { i64::MIN } else { hot_at };
+    // What it keeps inside stays; a change there is not this item's. Junk that keeps things
+    // is walked whole: what it keeps may have changed too.
+    let skip = if junk { vec![] } else { inner };
+    let found = newer_than(Path::new(&item.path), baseline, stop_at, &skip, WALK_LIMIT);
     let mode = opts.mode;
     match found {
         Found::Nothing => Ok(vec![]),
-        Found::Newer(n) if n >= hot_at => {
-            let e = format!("used {} (since the scan)", crate::util::age(n));
+        Found::Newer(n) if n >= hot_at || junk => {
+            let e = format!("{} {} (since the scan)", if junk { "changed" } else { "used" }, crate::util::age(n));
             if mode < RiskLevel::Force {
                 return Err(format!("{} (needs --include-in-use)", e));
             }

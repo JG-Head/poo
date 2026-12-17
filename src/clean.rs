@@ -1493,7 +1493,7 @@ pub fn admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &[Proc
         warnings.extend(worktree_admit(item, cat, opts, procs_list)?);
     }
     // Used since the scan measured it: the report may be minutes old. Last, as it walks it.
-    warnings.extend(crate::recent::admit(item, opts)?);
+    warnings.extend(crate::recent::admit(item, cat.rule(&item.rule), opts)?);
     Ok(warnings)
 }
 

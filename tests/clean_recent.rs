@@ -111,7 +111,9 @@ fn item(path: &Path, tier: &str, last_used: i64) -> poo::model::Item {
 fn the_recheck_never_takes_a_partial_look_as_unused() {
     use poo::clean::CleanOptions;
     use poo::model::{RiskLevel, Tier};
-    use poo::recent::{admit, newer_than, Found};
+    use poo::recent::{newer_than, Found};
+    let cat = poo::catalog::load(&poo::config::Config::default());
+    let admit_ = |i: &poo::model::Item, o: &CleanOptions| poo::recent::admit(i, cat.rule(&i.rule), o);
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("poo-recent-walk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -126,7 +128,7 @@ fn the_recheck_never_takes_a_partial_look_as_unused() {
 
     // Nothing since the scan: admitted in every mode, after a full look.
     assert_eq!(newer_than(&dir, baseline, t - 3600, &[], Duration::from_secs(20)), Found::Nothing);
-    assert!(admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Cold)).unwrap().is_empty());
+    assert!(admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Cold)).unwrap().is_empty());
 
     // Finder looking is not use.
     std::fs::write(dir.join("a/.DS_Store"), "x").unwrap();
@@ -136,10 +138,10 @@ fn the_recheck_never_takes_a_partial_look_as_unused() {
     // limited to cold (an agent on its own, a schedule) leaves it; one that takes warm does not.
     std::fs::write(dir.join("a/b/used"), "x").unwrap();
     age(&dir.join("a/b/used"), hours_ago(3));
-    let why = admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Cold)).unwrap_err();
+    let why = admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Cold)).unwrap_err();
     assert!(why.contains("since the scan") && why.contains("no longer"), "{}", why);
-    assert!(admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Force, Tier::Cold)).is_err(), "a lower limit holds in every mode");
-    assert!(admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Warm)).is_ok());
+    assert!(admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Force, Tier::Cold)).is_err(), "a lower limit holds in every mode");
+    assert!(admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Warm)).is_ok());
     // Items listed on their own inside it stay when it is cleaned: their use is theirs.
     assert_eq!(newer_than(&dir, baseline, t - 3600, &[dir.join("a/b")], Duration::from_secs(20)), Found::Nothing);
 
@@ -149,9 +151,9 @@ fn the_recheck_never_takes_a_partial_look_as_unused() {
     std::fs::create_dir_all(&locked).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert!(matches!(newer_than(&dir, baseline, t - 3600, &[], Duration::from_secs(20)), Found::Unknown(_)));
-    let why = admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Warm)).unwrap_err();
+    let why = admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Standard, Tier::Warm)).unwrap_err();
     assert!(why.contains("cannot tell") && why.contains("--include-in-use"), "{}", why);
-    let warnings = admit(&item(&dir, "cold", baseline), &opts(RiskLevel::Force, Tier::Warm)).unwrap();
+    let warnings = admit_(&item(&dir, "cold", baseline), &opts(RiskLevel::Force, Tier::Warm)).unwrap();
     assert!(warnings.iter().any(|w| w.starts_with("recent:")), "{:?}", warnings);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -162,10 +164,21 @@ fn the_recheck_never_takes_a_partial_look_as_unused() {
     std::fs::write(dir.join("a/b/c/now"), "x").unwrap();
     assert!(matches!(newer_than(&dir, baseline, t - 3600, &[], Duration::ZERO), Found::Unknown(_)), "the limit is checked before any read");
     assert!(matches!(newer_than(&dir, baseline, t - 3600, &[], Duration::from_secs(20)), Found::Newer(n) if n >= t - 3600));
-    let why = admit(&item(&dir, "idle", baseline), &opts(RiskLevel::Standard, Tier::Warm)).unwrap_err();
+    let why = admit_(&item(&dir, "idle", baseline), &opts(RiskLevel::Standard, Tier::Warm)).unwrap_err();
     assert!(why.contains("since the scan") && why.contains("--include-in-use"), "{}", why);
-    // Junk does not depend on use (nothing to rebuild), so it is not walked.
-    assert!(admit(&item(&dir, "junk", baseline), &opts(RiskLevel::Standard, Tier::Warm)).is_ok());
+    // Junk does not depend on use (nothing to rebuild), so it is not walked...
+    assert!(admit_(&item(&dir, "junk", baseline), &opts(RiskLevel::Standard, Tier::Warm)).is_ok());
+    // ...unless its rule lists only what sat untouched (temp files), or it keeps items inside
+    // it: then any change since the scan means the scan's choice no longer holds.
+    let mut temp = item(&dir, "junk", baseline);
+    temp.rule = "junk.temp".into();
+    let why = admit_(&temp, &opts(RiskLevel::Standard, Tier::Warm)).unwrap_err();
+    assert!(why.contains("changed") && why.contains("since the scan") && why.contains("--include-in-use"), "{}", why);
+    let mut keeps = item(&dir, "junk", baseline);
+    keeps.meta.insert("inner".into(), serde_json::json!([dir.join("a/b").to_string_lossy()]));
+    assert!(admit_(&keeps, &opts(RiskLevel::Standard, Tier::Warm)).is_err(), "what it keeps was chosen at scan time");
+    std::fs::remove_file(dir.join("a/b/c/now")).unwrap();
+    assert!(admit_(&temp, &opts(RiskLevel::Standard, Tier::Warm)).is_ok(), "nothing changed since the scan");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
