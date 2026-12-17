@@ -175,3 +175,31 @@ fn rules_explain_and_show_have_a_text_view() {
     assert!(out.contains("comes back with cargo build"), "{}", out);
     assert!(!out.contains('{'), "still JSON: {}", out);
 }
+
+#[test]
+fn stool_sample_is_a_hidden_dry_run() {
+    // #29: `--stool-sample` is a dry run under the theme's name; help shows only --dry-run.
+    let home = std::env::temp_dir().join(format!("poo-cli-stool-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let sandbox = home.join("sandbox/app");
+    std::fs::create_dir_all(sandbox.join("target/debug")).unwrap();
+    std::fs::write(sandbox.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
+    std::fs::write(sandbox.join("target/debug/big"), vec![1u8; 3_000_000]).unwrap();
+    let o = poo_in(&home, &["scan", "--root", sandbox.parent().unwrap().to_str().unwrap(), "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = poo_in(&home, &["ls", "-n", "0", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let id = v["items"].as_array().unwrap().iter()
+        .find(|i| i["path"].as_str().unwrap().ends_with("app/target")).unwrap()["id"].as_str().unwrap().to_string();
+    let o = poo_in(&home, &["clean", &id, "--stool-sample", "--force", "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(sandbox.join("target/debug/big").exists(), "a stool sample removed something");
+    let o = poo_in(&home, &["free", "1M", "--stool-sample", "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(sandbox.join("target/debug/big").exists());
+    for cmd in ["clean", "free"] {
+        let help = String::from_utf8_lossy(&poo(&[cmd, "--help"], "80").stdout).to_string();
+        assert!(help.contains("--dry-run") && !help.contains("stool"), "{help}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
