@@ -25,6 +25,7 @@ pub mod model;
 pub mod plan;
 pub mod procs;
 pub mod providers;
+pub mod recent;
 pub mod scan;
 pub mod schedule;
 pub mod telemetry;

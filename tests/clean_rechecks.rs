@@ -123,6 +123,8 @@ running_apps = ["poofakeapp"]
     git(&repo, &["worktree", "add", "-q", &wt.to_string_lossy()]);
     let mut wt_item = item(&wt, "git.worktrees", "worktree-remove");
     wt_item.repo = Some(repo.to_string_lossy().to_string());
+    // The scan measured it after it was made.
+    wt_item.last_used = Some(poo::util::now());
     let gitdir = repo.join(".git/worktrees/repo-wt");
     let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
     let age_worktree = || {

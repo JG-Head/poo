@@ -1492,6 +1492,8 @@ pub fn admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &[Proc
     if item.action.kind == ActionKind::WorktreeRemove {
         warnings.extend(worktree_admit(item, cat, opts, procs_list)?);
     }
+    // Used since the scan measured it: the report may be minutes old. Last, as it walks it.
+    warnings.extend(crate::recent::admit(item, opts)?);
     Ok(warnings)
 }
 

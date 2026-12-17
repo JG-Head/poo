@@ -161,6 +161,8 @@ fn risks_gate_cleaning_modes() {
     std::fs::write(base.join("app/Cargo.toml"), "[package]\n").unwrap();
     std::fs::write(base.join("app/target/.rustc_info.json"), "{}").unwrap();
     let mut it = item(&base.join("app/target").to_string_lossy(), ActionKind::Delete);
+    // As the scan measured it: nothing used since.
+    it.last_used = Some(poo::util::now());
     let opts = |mode| CleanOptions { mode, max_tier: Some(Tier::Warm), ..Default::default() };
     assert!(admit(&it, &cat, &opts(RiskLevel::Standard), &[]).is_ok());
     it.risks.push(Risk::new("recent", RiskLevel::Force, "used in the last hour"));
