@@ -32,7 +32,7 @@ final class LiveSync {
         self.store = store
         reportWatcher = FileWatcher(url: PooCLI.reportURL)
         reportWatcher.onChange = { [weak store] in
-            Task { @MainActor in await store?.reloadCachedReport() }
+            Task { @MainActor in await store?.reloadCachedReport(animated: false) }
         }
         configWatcher = FileWatcher(url: ConfigFile.url)
         configWatcher.onChange = { [weak store] in
@@ -171,6 +171,7 @@ final class LiveSync {
         watch?.stop()
         watch = nil
         store.watching = false
+        store.setPendingChanges(false)
     }
 
     // MARK: poo watch
@@ -185,7 +186,7 @@ final class LiveSync {
             guard let self, self.watch === w else { return }
             self.watch = nil
             self.store.watching = false
-            self.store.pendingChanges = false
+            self.store.setPendingChanges(false)
             // An older CLI without `poo watch`: scans on the triggers above still keep things fresh.
             self.watchRetryAfter = Date().addingTimeInterval(unsupported ? 30 * 60 : 60)
             if self.visible, !unsupported {
@@ -204,13 +205,13 @@ final class LiveSync {
         case .ready:
             store.watching = true
         case .changed:
-            store.pendingChanges = true
+            store.setPendingChanges(true)
         case .report:
-            store.pendingChanges = false
-            Task { await store.reloadCachedReport() }
+            store.setPendingChanges(false)
+            Task { await store.reloadCachedReport(animated: false) }
         case .error:
             // `poo watch` keeps going after a failed scan; the next one catches up.
-            store.pendingChanges = false
+            store.setPendingChanges(false)
         }
     }
 }

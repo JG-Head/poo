@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import Observation
 import SwiftUI
@@ -48,7 +49,11 @@ final class Store {
     /// `poo watch` is running and watching the dev roots.
     var watching = false
     /// `poo watch` saw changes and is scanning them.
-    var pendingChanges = false
+    @ObservationIgnored private(set) var pendingChanges = false
+    /// Only exposed to the UI when a watched update takes longer than a brief moment,
+    /// avoiding toolbar spin and subtitle relayout flicker on quick background scans.
+    private(set) var showingPendingChanges = false
+    @ObservationIgnored private var pendingShowTask: Task<Void, Never>?
     /// `[menubar]` from config.toml.
     var menubar = MenubarSettings.cached()
     /// Areas left out of the menu bar panel's clean (bucket/group keys).
@@ -63,9 +68,49 @@ final class Store {
     @ObservationIgnored private(set) var live: LiveSync?
     /// Identifies the report on screen, so reloading the same file is a no-op.
     @ObservationIgnored private var reportKey: String?
+    /// File stamp of `report.json` last loaded or currently loading, so `FileWatcher` and
+    /// `poo watch` never decode the same write twice.
+    @ObservationIgnored private var loadedReportStamp: ReportFileStamp?
+    @ObservationIgnored private var loadingReportStamp: ReportFileStamp?
 
-    /// A scan or a watched change is being picked up.
-    var refreshing: Bool { scanning || pendingChanges }
+    private struct ReportFileStamp: Equatable {
+        var ino: UInt64
+        var mtimeSec: Int
+        var mtimeNsec: Int
+        var size: Int64
+    }
+
+    private static func reportFileStamp(_ url: URL = PooCLI.reportURL) -> ReportFileStamp? {
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return nil }
+        return ReportFileStamp(
+            ino: st.st_ino,
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec,
+            size: st.st_size
+        )
+    }
+
+    /// A scan or a watched change taking longer than a brief moment is being picked up.
+    var refreshing: Bool { scanning || showingPendingChanges }
+
+    func setPendingChanges(_ pending: Bool) {
+        if pending {
+            pendingChanges = true
+            guard !showingPendingChanges, pendingShowTask == nil else { return }
+            pendingShowTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard let self, !Task.isCancelled, self.pendingChanges else { return }
+                self.pendingShowTask = nil
+                if !self.showingPendingChanges { self.showingPendingChanges = true }
+            }
+        } else {
+            pendingShowTask?.cancel()
+            pendingShowTask = nil
+            pendingChanges = false
+            if showingPendingChanges { showingPendingChanges = false }
+        }
+    }
 
     /// What the banners show: an action that failed, else a scan that failed.
     var shownError: String? { error ?? scanError }
@@ -200,6 +245,7 @@ final class Store {
 
     init() {
         // First frame from the cached report; rescan in the background when stale.
+        loadedReportStamp = Self.reportFileStamp()
         report = PooCLI.cachedReport()
         disk = report?.disk
         reportKey = report.map(Self.key)
@@ -275,6 +321,7 @@ final class Store {
 
     /// Shows a newer report without blanking; user-triggered scans animate from the old values.
     private func show(_ new: Report, animated: Bool = true) {
+        if let old = report, new.scanned_at < old.scanned_at { return }
         let k = Self.key(new)
         guard k != reportKey else { return }
         reportKey = k
@@ -294,14 +341,21 @@ final class Store {
         updateFreeSpace()
     }
 
-    /// Reloads `report.json` after the CLI rewrote it. Decodes off the main thread.
-    func reloadCachedReport() async {
+    /// Reloads `report.json` after the CLI rewrote it. Decodes off the main thread and skips
+    /// files whose stat stamp was already loaded (or is already being decoded).
+    func reloadCachedReport(animated: Bool = false) async {
         let url = PooCLI.reportURL
+        let stamp = Self.reportFileStamp(url)
+        if let stamp, stamp == loadedReportStamp || stamp == loadingReportStamp { return }
+        loadingReportStamp = stamp
         let r = await Task.detached(priority: .userInitiated) { () -> Report? in
             guard let d = try? Data(contentsOf: url) else { return nil }
             return try? JSONDecoder().decode(Report.self, from: d)
         }.value
-        if let r { show(r) }
+        if loadingReportStamp == stamp { loadingReportStamp = nil }
+        guard let r else { return }
+        if let stamp { loadedReportStamp = stamp }
+        show(r, animated: animated)
     }
 
     /// Space macOS can reclaim on its own (purgeable caches, local snapshots): what it offers
@@ -399,10 +453,12 @@ final class Store {
                 // A CLI from before incremental scans always walks everything.
                 data = try await runScan(["scan", "--progress"])
             }
+            let stamp = Self.reportFileStamp()
             let r = try await Task.detached(priority: .userInitiated) {
                 try JSONDecoder().decode(Report.self, from: data)
             }.value
-            show(r)
+            if let stamp { loadedReportStamp = stamp }
+            show(r, animated: true)
         } catch {
             scanError = error.localizedDescription
         }
@@ -486,7 +542,7 @@ final class Store {
             }
             busy = false
             if !dryRun {
-                await reloadCachedReport()
+                await reloadCachedReport(animated: true)
                 selection.subtract(items.map(\.id))
                 await loadHistory()
                 await scan()
@@ -526,7 +582,7 @@ final class Store {
             self.error = error.localizedDescription
         }
         // The CLI already removed cleaned items from the cached report.
-        await reloadCachedReport()
+        await reloadCachedReport(animated: true)
         selection.removeAll()
         updateFreeSpace()
         await loadHistory()
