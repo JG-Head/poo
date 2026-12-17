@@ -54,9 +54,10 @@ fn stale_note(v: &Value) -> Option<String> {
     v["structuredContent"]["warnings"].as_array()?.iter().filter_map(|w| w.as_str()).find(|w| w.contains("is still running")).map(String::from)
 }
 
-#[test]
-fn answers_from_the_last_report_while_another_scan_runs() {
-    let dir = std::env::temp_dir().join(format!("poo-mcp-busy-{}", std::process::id()));
+/// A sandbox with one 2 MB build folder under the configured root, scanned once. Providers
+/// shell out to simctl, Docker and Homebrew on the real machine: they stay off.
+fn sandbox(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("poo-mcp-busy-{}-{}", name, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for d in ["home", "tmp", "poo/config", "root/app/src"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -66,7 +67,6 @@ fn answers_from_the_last_report_while_another_scan_runs() {
     let target = dir.join("root/app/target");
     std::fs::create_dir_all(target.join("debug")).unwrap();
     std::fs::write(target.join("debug/a.bin"), vec![7u8; 2_000_000]).unwrap();
-    // Providers shell out to simctl, Docker and Homebrew on the real machine: keep them off.
     let cat = poo::catalog::load(&poo::config::Config::default());
     let off: Vec<String> = cat.rules.iter().filter(|r| r.kind == RuleKind::Provider && !r.id.starts_with("git.")).map(|r| format!("{:?}", r.id)).collect();
     std::fs::write(
@@ -80,10 +80,12 @@ fn answers_from_the_last_report_while_another_scan_runs() {
     .unwrap();
     let out = poo(&dir).args(["scan", "--json"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    std::thread::sleep(Duration::from_millis(1200));
+    (dir, target)
+}
 
-    // Another poo scans: an older one, which writes no name into the lock file, after a scan
-    // that crashed left its name there.
+/// Takes the scan lock as another poo would, after a scan that crashed left its name there:
+/// an older poo, which writes no name into the lock file.
+fn hold_scan_lock(dir: &Path) -> std::fs::File {
     let gone = {
         let mut c = Command::new("/usr/bin/true").spawn().unwrap();
         c.wait().unwrap();
@@ -93,6 +95,60 @@ fn answers_from_the_last_report_while_another_scan_runs() {
     std::fs::write(&lock_path, format!("{} 1\n", gone)).unwrap();
     let lock = std::fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
     assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+    lock
+}
+
+fn saved_report(dir: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(dir.join("poo/state/report.json")).unwrap()).unwrap()
+}
+
+/// Makes the saved report look `secs` older.
+fn age_report(dir: &Path, secs: i64) {
+    let mut r = saved_report(dir);
+    r["scanned_at"] = json!(r["scanned_at"].as_i64().unwrap() - secs);
+    std::fs::write(dir.join("poo/state/report.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+}
+
+fn item_id(dir: &Path, target: &Path) -> String {
+    let r = saved_report(dir);
+    let i = r["items"].as_array().unwrap().iter().find(|i| i["path"].as_str() == Some(&*target.to_string_lossy()));
+    i.unwrap_or_else(|| panic!("{}", r))["id"].as_str().unwrap().to_string()
+}
+
+/// A clean by id with a report a few minutes old brings it up to date from the journal first,
+/// and saves it: only in its turn, never over another poo's scan.
+#[test]
+fn a_clean_by_id_updates_the_report_only_in_its_turn() {
+    let (dir, target) = sandbox("turn");
+    let id = item_id(&dir, &target);
+    age_report(&dir, 600);
+    let before = std::fs::read(dir.join("poo/state/report.json")).unwrap();
+    let lock = hold_scan_lock(&dir);
+    let mut clean = poo(&dir).args(["clean", &id, "--dry-run", "--json"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let during = std::fs::read(dir.join("poo/state/report.json")).unwrap();
+    let still_waiting = clean.try_wait().unwrap().is_none();
+    drop(lock);
+    let out = clean.wait_with_output().unwrap();
+    assert!(during == before, "saved the report while another poo's scan held the lock");
+    assert!(still_waiting, "finished without waiting its turn");
+    assert!(out.status.success());
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["results"][0]["id"], json!(id), "{}", v);
+    assert!(saved_report(&dir)["scanned_at"].as_i64().unwrap() > now() - 60, "the update it waited for was saved");
+    assert!(target.join("debug/a.bin").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+#[test]
+fn answers_from_the_last_report_while_another_scan_runs() {
+    let (dir, target) = sandbox("answers");
+    std::thread::sleep(Duration::from_millis(1200));
+    let lock = hold_scan_lock(&dir);
 
     let mut child = poo(&dir).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let out = BufReader::new(child.stdout.take().unwrap());

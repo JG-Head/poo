@@ -163,14 +163,24 @@ pub fn report_for_ids(ctx: &Ctx, keys: &[String], opts: ScanOptions) -> Result<R
     });
     match cached {
         Some(r) if now() - r.scanned_at < IDS_FRESH_SECS => Ok(r),
-        Some(r) => match scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
-            Some(fresh) => {
-                scan::save_report(&fresh)?;
-                Ok(fresh)
-            }
-            None => Ok(r),
-        },
+        Some(r) => update_for_ids(ctx, r, &opts),
         None => report_current(ctx, opts),
+    }
+}
+
+/// The journal update before a clean by ids, in its turn with other scans (`refresh`): it
+/// saves the report and index another poo may be writing. One that saved meanwhile serves.
+fn update_for_ids(ctx: &Ctx, cached: Report, opts: &ScanOptions) -> Result<Report> {
+    let _lock = match scan::scan_turn(scan::reusable(opts)) {
+        scan::ScanTurn::Done(r) => return Ok(r),
+        scan::ScanTurn::Go(lock) => lock,
+    };
+    match scan::scan_incremental(&ctx.cfg, &ctx.cat, opts) {
+        Some(fresh) => {
+            scan::save_report(&fresh)?;
+            Ok(fresh)
+        }
+        None => Ok(cached),
     }
 }
 
