@@ -12,7 +12,10 @@ use crate::fsutil::Entry;
 use crate::model::*;
 use crate::util::now;
 use rayon::prelude::*;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(windows)]
+use crate::windows::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
