@@ -548,7 +548,7 @@ impl Config {
             return (roots, false);
         }
         // Folders turned down in `poo setup` are in scan.exclude: never walked.
-        let excluded: Vec<PathBuf> = self.scan.exclude.iter().map(|x| expand(x)).map(|p| std::fs::canonicalize(&p).unwrap_or(p)).collect();
+        let excluded: Vec<PathBuf> = self.scan.exclude.iter().map(|x| expand(x)).map(|p| crate::util::canonicalize(&p).unwrap_or(p)).collect();
         (detect_roots().into_iter().filter(|r| !excluded.contains(r)).collect(), true)
     }
 
@@ -579,7 +579,7 @@ pub fn detect_roots() -> Vec<PathBuf> {
         if crate::fsutil::held_back(&p) {
             continue;
         }
-        let Ok(canon) = std::fs::canonicalize(&p) else { continue };
+        let Ok(canon) = crate::util::canonicalize(&p) else { continue };
         // macOS volumes are usually case-insensitive: ~/Code and ~/code are one folder.
         let lower = PathBuf::from(canon.to_string_lossy().to_lowercase());
         let overlaps = out.iter().any(|o| {

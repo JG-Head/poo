@@ -3,6 +3,9 @@
 //! volume, so the floor gets a sandbox root injected the way `safe_configured_roots` would
 //! hand it over; `clean::on_external_volume` has its own unit test. Deletes nothing.
 //! One test: env vars are process-wide.
+//!
+//! Unix only: on Windows the floor refuses every item (cleaning is not supported there yet).
+#![cfg(unix)]
 
 use poo::catalog;
 use poo::clean::{floor_check_rule, safe_configured_roots};

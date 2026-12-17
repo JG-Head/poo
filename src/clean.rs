@@ -335,6 +335,10 @@ pub fn safe_configured_roots(roots: &[String]) -> Vec<PathBuf> {
     }
 }
 
+/// Why every clean refuses on Windows. poo cannot yet tell there whether a build, an app or
+/// an agent is using a folder, and its deleting code is written for macOS and Linux.
+pub const NOT_ON_WINDOWS: &str = "cleaning is not supported on Windows yet: poo scans and reports there, and deletes nothing";
+
 /// The floor. In danger mode a few checks loosen; the rest always hold.
 pub fn floor_check(item: &Item, rule_kind: Option<RuleKind>, rule_system: bool, mode: RiskLevel) -> Result<Vec<String>, String> {
     floor_check_inner(item, rule_kind, rule_system, false, mode, &[])
@@ -347,6 +351,10 @@ pub fn floor_check_rule(item: &Item, rule: Option<&crate::catalog::Rule>, mode: 
 }
 
 fn floor_check_inner(item: &Item, rule_kind: Option<RuleKind>, rule_system: bool, in_bundle_ok: bool, mode: RiskLevel, allowed_roots: &[PathBuf]) -> Result<Vec<String>, String> {
+    // Windows is scan and report only: nothing passes the floor there, commands included.
+    if cfg!(windows) {
+        return Err(NOT_ON_WINDOWS.into());
+    }
     let mut warnings = vec![];
     let only_under = clean_only_under().transpose()?;
     if only_under.is_some() && item.path.contains("://") {
@@ -691,6 +699,7 @@ pub const GONE: &str = "already gone: something else removed it after poo checke
 
 /// The Trash for `p`: ~/.Trash on the home volume, the volume's own .Trashes/<uid> elsewhere
 /// (a rename cannot cross volumes).
+#[cfg(unix)]
 fn trash_dir_for(p: &Path) -> PathBuf {
     use std::os::unix::fs::MetadataExt;
     let dev = |x: &Path| std::fs::symlink_metadata(x).ok().map(|m| m.dev());
@@ -708,6 +717,12 @@ fn trash_dir_for(p: &Path) -> PathBuf {
     root.join(".Trashes").join(unsafe { libc::getuid() }.to_string())
 }
 
+#[cfg(windows)]
+fn trash_path(_: &Path) -> Result<(), String> {
+    Err(NOT_ON_WINDOWS.into())
+}
+
+#[cfg(unix)]
 fn trash_path(p: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(GONE.into()),
@@ -1187,7 +1202,7 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
 /// worktree leaves git only the checked-in files. Only real folders inside the worktree (no
 /// symlink on the way, same volume) move; a folder that cannot move stays for git to delete.
 fn stage_ignored(wt: &Path, listing: Option<&[u8]>) -> Option<crate::delete::Staging> {
-    let dev = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m));
+    let dev = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| crate::fsutil::dev(&m));
     let wt_dev = dev(wt)?;
     let dirs: Vec<PathBuf> = git::ignored_dirs_in(wt, listing?)
         .into_iter()
@@ -1523,6 +1538,24 @@ pub fn clean(items: &[Item], cat: &Catalog, opts: &CleanOptions) -> CleanResult 
 }
 
 pub fn clean_with(items: &[Item], cat: &Catalog, opts: &CleanOptions, progress: Option<&dyn Fn(&CleanProgress)>) -> CleanResult {
+    // Windows: every item is refused before anything runs (no staging recovery, no backup,
+    // no command). The floor refuses there too, for callers that skip this function.
+    if cfg!(windows) {
+        let results: Vec<ItemResult> = items
+            .iter()
+            .map(|i| ItemResult {
+                id: i.id.clone(),
+                path: i.path.clone(),
+                name: i.name.clone(),
+                status: "skipped".into(),
+                bytes: i.total_bytes,
+                reason: Some(NOT_ON_WINDOWS.into()),
+                warnings: vec![],
+                notes: vec![],
+            })
+            .collect();
+        return CleanResult { cancelled: false, skipped: results.len(), results, ..not_started(opts) };
+    }
     let forced;
     let opts = if read_only() && !opts.dry_run {
         forced = CleanOptions { dry_run: true, ..opts.clone() };

@@ -63,8 +63,12 @@ pub fn new_folder(label: &str) -> std::io::Result<PathBuf> {
     let parent = dir().join(date);
     std::fs::create_dir_all(&parent)?;
     // Backups hold copies of .env and other secrets: only the user may look inside.
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(dir(), std::fs::Permissions::from_mode(0o700))?;
+    // (Windows never backs up: it never cleans.)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir(), std::fs::Permissions::from_mode(0o700))?;
+    }
     let base = format!("{}-{}", time, safe);
     for n in 1u32.. {
         let path = if n == 1 { parent.join(&base) } else { parent.join(format!("{}-{}", base, n)) };

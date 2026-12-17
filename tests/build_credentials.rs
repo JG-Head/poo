@@ -6,6 +6,7 @@ use poo::{
 };
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn credentials_added_after_scan_are_rechecked() {
     let base = std::env::temp_dir().join(format!("poo-credential-recheck-{}", std::process::id()));
     struct Cleanup(std::path::PathBuf);

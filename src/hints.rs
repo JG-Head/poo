@@ -520,6 +520,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix paths: /w/a is not absolute on Windows")]
     fn artifact_fields_and_limits() {
         let h = parse_artifact(&json!({"owner": "/w/a", "cost": "none", "pid": 1, "idle_hours": 0, "expires": "2026-12-09", "keep": true}), "folder", 5);
         assert_eq!(h.owner.as_deref(), Some(Path::new("/w/a")));

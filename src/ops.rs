@@ -270,7 +270,7 @@ pub fn find_item<'a>(r: &'a Report, key: &str) -> Option<&'a Item> {
         return Some(i);
     }
     let p = expand(key);
-    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let p = crate::util::canonicalize(&p).unwrap_or(p);
     let ps = p.to_string_lossy();
     r.items.iter().find(|i| i.path == ps)
 }
@@ -451,7 +451,7 @@ pub fn catalog_json(cat: &Catalog) -> Value {
 
 pub fn explain(ctx: &Ctx, r: Option<&Report>, raw: &str) -> Value {
     let p = expand(raw);
-    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let p = crate::util::canonicalize(&p).unwrap_or(p);
     let exists = p.exists();
     let mut matches = vec![];
     if exists && p.is_dir() {
@@ -759,7 +759,7 @@ pub fn remove_bucket(ctx: &Ctx, id: &str, move_to: Option<&str>) -> Result<Confi
 
 pub fn add_root(cfg: &Config, path: &str) -> Result<Config> {
     let p = expand(path);
-    let p = std::fs::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
+    let p = crate::util::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
     let mut c = cfg.clone();
     if c.roots.is_empty() {
         // First explicit root: keep the detected ones the user was already using.
@@ -770,7 +770,7 @@ pub fn add_root(cfg: &Config, path: &str) -> Result<Config> {
         c.roots.push(t.clone());
     }
     // A folder turned down in setup and now added on purpose: walk it after all.
-    c.scan.exclude.retain(|x| x != &t && std::fs::canonicalize(expand(x)).ok().as_ref() != Some(&p));
+    c.scan.exclude.retain(|x| x != &t && crate::util::canonicalize(expand(x)).ok().as_ref() != Some(&p));
     Ok(c)
 }
 
@@ -780,11 +780,11 @@ pub fn remove_root(cfg: &Config, path: &str) -> Result<Config> {
         c.roots = cfg.effective_roots().0.iter().map(|r| tilde(r)).collect();
     }
     let target = expand(path);
-    let target = std::fs::canonicalize(&target).unwrap_or(target);
+    let target = crate::util::canonicalize(&target).unwrap_or(target);
     let before = c.roots.len();
     c.roots.retain(|r| {
         let e = expand(r);
-        std::fs::canonicalize(&e).unwrap_or(e) != target
+        crate::util::canonicalize(&e).unwrap_or(e) != target
     });
     if c.roots.len() == before {
         bail!("{} is not a root", path);
@@ -794,7 +794,7 @@ pub fn remove_root(cfg: &Config, path: &str) -> Result<Config> {
 
 pub fn set_project_policy(cfg: &Config, path: &str, policy: ProjectPolicy, note: Option<String>) -> Result<Config> {
     let p = expand(path);
-    let p: PathBuf = std::fs::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
+    let p: PathBuf = crate::util::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
     let mut c = cfg.clone();
     let key = p.to_string_lossy().to_string();
     if policy == ProjectPolicy::Auto && note.is_none() {

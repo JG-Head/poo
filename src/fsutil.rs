@@ -2,7 +2,10 @@ use crate::model::{Child, DiskInfo};
 use crate::util::system_time_secs;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(windows)]
+use crate::windows::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -569,6 +572,12 @@ pub fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
     current
 }
 
+#[cfg(windows)]
+pub fn disk_info(path: &Path) -> DiskInfo {
+    crate::windows::disk_info(path)
+}
+
+#[cfg(unix)]
 pub fn disk_info(path: &Path) -> DiskInfo {
     use std::ffi::CString;
     let Ok(c) = CString::new(path.as_os_str().to_string_lossy().as_bytes()) else {
@@ -593,6 +602,11 @@ pub fn mtime(path: &Path) -> Option<i64> {
 
 pub fn dev_of(path: &Path) -> Option<u64> {
     std::fs::symlink_metadata(path).ok().map(|m| m.dev())
+}
+
+/// The device a file is on (always 0 on Windows, see `crate::windows`).
+pub fn dev(md: &std::fs::Metadata) -> u64 {
+    md.dev()
 }
 
 /// A folder that stayed silent is most likely showing a privacy prompt nobody answered:

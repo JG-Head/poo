@@ -102,16 +102,14 @@ fn parse_at(s: &str) -> Result<(i64, i64)> {
 
 /// Unix time of HH:MM local time, `days` after the local day of `t`.
 fn local_at(t: i64, days: i64, h: i64, m: i64) -> i64 {
-    let t = t as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+    let mut tm = crate::util::local_tm(t);
     tm.tm_mday += days as i32;
     tm.tm_hour = h as i32;
     tm.tm_min = m as i32;
     tm.tm_sec = 0;
     // Let mktime work out daylight saving for the new day.
     tm.tm_isdst = -1;
-    unsafe { libc::mktime(&mut tm) as i64 }
+    crate::util::mktime(&mut tm)
 }
 
 /// The first HH:MM at or after `t`.
@@ -222,7 +220,11 @@ fn plist_path() -> PathBuf {
 }
 
 fn uid() -> u32 {
-    unsafe { libc::getuid() }
+    #[cfg(unix)]
+    return unsafe { libc::getuid() };
+    // launchd is macOS only; nothing asks for it on Windows.
+    #[cfg(windows)]
+    0
 }
 
 pub fn agent_installed() -> bool {
@@ -480,10 +482,9 @@ impl RunLock {
     /// Takes the lock if nobody holds it.
     pub fn try_acquire(actor: &str) -> Option<RunLock> {
         use std::io::{Seek, Write};
-        use std::os::unix::io::AsRawFd;
         let _ = std::fs::create_dir_all(state_dir());
         let mut f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(run_lock_path()).ok()?;
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        if !crate::util::try_lock(&f) {
             return None;
         }
         let h = Holder { pid: std::process::id(), actor: actor.to_string(), since: now() };
@@ -530,7 +531,7 @@ impl Drop for RunLock {
 /// instant, could make a scheduled clean find it busy and skip). A note left by a process
 /// that has exited does not count.
 pub fn clean_running() -> bool {
-    holder().is_some_and(|h| h.pid != 0 && h.pid != std::process::id() && unsafe { libc::kill(h.pid as libc::pid_t, 0) } == 0)
+    holder().is_some_and(|h| h.pid != 0 && h.pid != std::process::id() && crate::util::pid_running(h.pid))
 }
 
 /// The current holder of the run lock, if any. Only meaningful while the lock is held.

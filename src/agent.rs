@@ -174,7 +174,10 @@ pub fn status() -> Vec<Target> {
 /// Atomic write that refuses hard-linked files and keeps permissions.
 fn write_atomic(path: &Path, content: &str) -> Result<()> {
     if let Ok(md) = std::fs::metadata(path) {
+        #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use crate::windows::MetadataExt;
         if md.nlink() > 1 {
             anyhow::bail!("{} is hard-linked; not touching it", path.display());
         }

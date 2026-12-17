@@ -105,14 +105,14 @@ fn folders_turned_down_in_setup_stay_out() {
     std::fs::create_dir_all(home.join("dev")).unwrap();
     std::fs::create_dir_all(home.join(".poo/config")).unwrap();
     let roots = |home: &std::path::Path| -> serde_json::Value { serde_json::from_slice(&poo_in(home, &["roots", "--json"]).stdout).unwrap() };
-    assert!(roots(&home)["roots"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().ends_with("/dev")));
+    assert!(roots(&home)["roots"].as_array().unwrap().iter().any(|r| std::path::Path::new(r.as_str().unwrap()).ends_with("dev")));
     // What `poo setup` writes when ~/dev is turned down.
     std::fs::write(home.join(".poo/config/config.toml"), "[scan]\nexclude = [\"~/dev\"]\n").unwrap();
     assert_eq!(roots(&home)["roots"], serde_json::json!([]));
     // Adding it on purpose takes it back out of the exclusions.
     let o = poo_in(&home, &["roots", "add", "~/dev", "--json"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(roots(&home)["roots"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().ends_with("/dev")));
+    assert!(roots(&home)["roots"].as_array().unwrap().iter().any(|r| std::path::Path::new(r.as_str().unwrap()).ends_with("dev")));
     let cfg = std::fs::read_to_string(home.join(".poo/config/config.toml")).unwrap();
     assert!(!cfg.contains("exclude"), "{}", cfg);
     let _ = std::fs::remove_dir_all(&home);
@@ -134,8 +134,8 @@ fn scan_root_walks_only_that_folder() {
     let o = poo_in(&home, &["ls", "-n", "0", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let paths: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["path"].as_str().unwrap()).collect();
-    let root = std::fs::canonicalize(home.join("sandbox")).unwrap();
-    assert!(paths.iter().any(|p| p.ends_with("app/target")), "{:?}", paths);
+    let root = poo::util::canonicalize(home.join("sandbox")).unwrap();
+    assert!(paths.iter().any(|p| std::path::Path::new(p).ends_with("app/target")), "{:?}", paths);
     assert!(paths.iter().all(|p| p.starts_with(root.to_str().unwrap())), "outside the root: {:?}", paths);
     let _ = std::fs::remove_dir_all(&home);
 }

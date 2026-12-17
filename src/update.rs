@@ -164,8 +164,11 @@ fn install(m: &Manifest, force: bool) -> Result<String> {
             bail!("could not unpack the update");
         }
         let new_bin = find_binary(&staging).context("update archive has no poo binary")?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&new_bin, std::fs::Permissions::from_mode(0o755))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&new_bin, std::fs::Permissions::from_mode(0o755))?;
+        }
         std::fs::rename(&new_bin, &exe).context("could not replace the poo binary (permissions?)")?;
         Ok(())
     })();
@@ -293,6 +296,7 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
+#[cfg(unix)]
 fn spawn_background() {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else { return };
@@ -306,6 +310,10 @@ fn spawn_background() {
         .process_group(0)
         .spawn();
 }
+
+/// Windows has no release build to update to yet.
+#[cfg(windows)]
+fn spawn_background() {}
 
 /// What `poo update --background` does: record the latest version and, when allowed,
 /// install it. Never prints; failures wait for tomorrow's check.

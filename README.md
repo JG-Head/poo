@@ -79,6 +79,22 @@ brew install --cask morajabi/tap/poo-app  # Poo.app, with its CLI
 
 Other builds are on the [releases page](https://github.com/morajabi/poo/releases/latest).
 
+**Windows (experimental):** the CLI builds and its tests run on Windows in CI, but there is no
+release build or installer yet: build it with `cargo install --git https://github.com/morajabi/poo`.
+It **scans and reports only**:
+
+- Works: `poo scan`, `overview`, `ls`, `show`, `projects`, `roots`, `mods`, `rules` and the
+  rest of what reads: build output and dependencies in your projects (`target`,
+  `node_modules`, ...) and caches whose rules name paths under your user folder.
+- Refused: `poo clean` and `poo free` stop with "cleaning is not supported on Windows yet",
+  and a dry run lists every item as skipped for that reason. Plans come out empty, since
+  nothing passes. Schedules, hooks, the MCP server and agents never delete anything either:
+  every clean refuses at poo's safety floor, before any command runs.
+- Why: poo cannot yet tell on Windows which programs, builds or agents are using a folder,
+  and it never cleans what it cannot check.
+- Sizes are logical sizes: hard links (pnpm's store) may count more than once.
+- No app, no updates (`poo update`), no scheduler service, no macOS-only rules.
+
 ## Quick start
 
 - **App:** open Poo, confirm your project folders, then press **Clean** and review the list.

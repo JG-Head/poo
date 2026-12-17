@@ -441,7 +441,7 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
         .par_iter()
         .map(|&i| {
             let (p, r, _) = &found[i];
-            let Some(dev) = std::fs::symlink_metadata(p).ok().filter(|m| m.is_dir()).map(|m| std::os::unix::fs::MetadataExt::dev(&m)) else {
+            let Some(dev) = std::fs::symlink_metadata(p).ok().filter(|m| m.is_dir()).map(|m| crate::fsutil::dev(&m)) else {
                 return (i, None, vec![]);
             };
             let entries = read_entries_lite(p);
@@ -671,7 +671,7 @@ fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
         roots.extend(homes.iter().map(|(p, _)| p.clone()));
     }
     let roots: Vec<PathBuf> = dedupe_roots(
-        roots.into_iter().filter_map(|r| std::fs::canonicalize(&r).ok()).collect(),
+        roots.into_iter().filter_map(|r| crate::util::canonicalize(&r).ok()).collect(),
     );
 
     let done = std::sync::atomic::AtomicBool::new(false);
@@ -1557,7 +1557,7 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
 /// Report-only: poo never cleans it, it says what does.
 fn pack_garbage_items(rule: &Rule, found: &[FoundProject], roots: Option<&[PathBuf]>) -> Vec<Raw> {
     // A scan of chosen roots asks only stores inside them (a worktree's store can be elsewhere).
-    let roots: Option<Vec<PathBuf>> = roots.map(|r| r.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect());
+    let roots: Option<Vec<PathBuf>> = roots.map(|r| r.iter().filter_map(|p| crate::util::canonicalize(p).ok()).collect());
     let mut stores: HashMap<PathBuf, &FoundProject> = HashMap::new();
     for project in found.iter().filter(|f| matches!(f.kind.as_str(), "repo" | "worktree" | "submodule")) {
         let Some(common) = git::common_dir(&project.path) else { continue };
@@ -2481,7 +2481,10 @@ fn brew_signature() -> String {
     }
     let Some(brew) = crate::util::which("brew") else { return String::new() };
     let Some(prefix) = brew.parent().and_then(|b| b.parent()) else { return String::new() };
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
+    #[cfg(windows)]
+    use crate::windows::MetadataExt;
     // Nanoseconds: an install in the same second as the last scan still changes it.
     let stamp = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.mtime(), m.mtime_nsec()));
     let mut sig: Vec<(String, (i64, i64))> = vec![];
@@ -2656,7 +2659,7 @@ pub fn scan_roots(cfg: &Config, cat: &Catalog) -> (Vec<PathBuf>, Vec<(PathBuf, S
         .filter(|(p, _)| p.is_dir())
         .collect();
     roots.extend(homes.iter().map(|(p, _)| p.clone()));
-    let roots = dedupe_roots(roots.into_iter().filter_map(|r| std::fs::canonicalize(&r).ok()).collect());
+    let roots = dedupe_roots(roots.into_iter().filter_map(|r| crate::util::canonicalize(&r).ok()).collect());
     (roots, homes, detected)
 }
 
@@ -2664,7 +2667,7 @@ pub fn scan_roots(cfg: &Config, cat: &Catalog) -> (Vec<PathBuf>, Vec<(PathBuf, S
 pub fn watch_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut w = vec![home()];
     if let Ok(t) = std::env::var("TMPDIR") {
-        if let Ok(c) = std::fs::canonicalize(t) {
+        if let Ok(c) = crate::util::canonicalize(t) {
             w.push(c);
         }
     }
@@ -3226,6 +3229,12 @@ fn holder_in(path: &Path) -> Option<ScanHolder> {
     alive(h.pid).then_some(h)
 }
 
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    crate::windows::pid_alive(pid)
+}
+
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
     pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
@@ -3235,9 +3244,16 @@ fn alive(pid: u32) -> bool {
 /// waiting. The shared lock it tries for an instant conflicts only with a scan's exclusive
 /// one, and a scan that finds the lock taken waits its turn rather than giving up.
 pub fn scan_running() -> bool {
-    use std::os::unix::io::AsRawFd;
     let Ok(f) = std::fs::File::open(lock_path()) else { return false };
-    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 }
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 }
+    }
+    #[cfg(windows)]
+    {
+        f.try_lock_shared().is_err()
+    }
 }
 
 /// Takes the exclusive lock on `path`, waiting at most `wait`, and writes who holds it.
@@ -3245,7 +3261,6 @@ pub fn scan_running() -> bool {
 /// whether it had to wait.
 fn lock_in(path: &Path, wait: std::time::Duration) -> Result<Option<(std::fs::File, bool)>, ScanBusy> {
     use std::io::{Seek, Write};
-    use std::os::unix::io::AsRawFd;
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -3254,7 +3269,7 @@ fn lock_in(path: &Path, wait: std::time::Duration) -> Result<Option<(std::fs::Fi
     };
     let started = Instant::now();
     let mut waited = false;
-    while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    while !crate::util::try_lock(&f) {
         if started.elapsed() >= wait {
             return Err(ScanBusy(holder_in(path)));
         }
@@ -3417,6 +3432,7 @@ mod lock_tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "a Windows file lock keeps others from reading the holder's note")]
     fn a_second_scan_waits_for_the_first_then_gives_up_at_its_limit() {
         let d = dir("busy");
         let p = d.join("scan.lock");
@@ -3449,6 +3465,7 @@ mod lock_tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "runs /usr/bin/true")]
     fn only_a_live_holder_is_named() {
         let d = dir("stale");
         let p = d.join("scan.lock");

@@ -997,7 +997,7 @@ fn filter(f: &FilterArgs, cat: &poo::catalog::Catalog) -> Result<Filter, CliErro
         group: f.group.clone(),
         project: f.project.as_ref().map(|p| {
             let e = poo::util::expand(p);
-            std::fs::canonicalize(&e).unwrap_or(e).to_string_lossy().to_string()
+            poo::util::canonicalize(&e).unwrap_or(e).to_string_lossy().to_string()
         }),
         tier: match &f.tier {
             Some(t) => Some(Tier::parse_any(t).ok_or_else(|| CliError::new("usage", 2, format!("unknown status `{}`", t)))?),
@@ -1158,6 +1158,10 @@ fn run_clean(ctx: &Ctx, out: &Out, mut report: poo::model::Report, items: Vec<po
 /// `unattended`: an agent cleaning on its own (`--max-tier auto`): check-first items are refused.
 #[allow(clippy::too_many_arguments)]
 fn run_clean_p(ctx: &Ctx, out: &Out, report: &mut poo::model::Report, items: Vec<poo::model::Item>, dry: bool, yes: bool, trash: bool, mode: RiskLevel, max_tier: Option<Tier>, progress: bool, unattended: bool) -> R {
+    // Windows is scan and report only. A dry run still shows each item, refused with the reason.
+    if cfg!(windows) && !dry {
+        return Err(CliError::new("unsupported", 1, clean::NOT_ON_WINDOWS).hint("scan, overview, ls and show work there; nothing is deleted"));
+    }
     if items.is_empty() {
         if out.json {
             emit(out, &json!({"freed_bytes": 0, "results": []}));
@@ -1393,7 +1397,7 @@ fn real_main(cli: Cli) -> R {
                         let what = if p.exists() { "is not a folder" } else { "does not exist" };
                         return Err(CliError::new("usage", 2, format!("--root {} {}", r, what)).hint("pass a folder to walk, e.g. --root ~/dev"));
                     }
-                    roots.push(std::fs::canonicalize(&p).unwrap_or(p));
+                    roots.push(poo::util::canonicalize(&p).unwrap_or(p));
                 }
                 opts.roots = Some(roots);
                 // Only these folders: global path rules (~/Library/Caches, ~/Downloads) and
@@ -2163,7 +2167,7 @@ fn real_main(cli: Cli) -> R {
                 if task.is_some() || status.is_some() || pr.is_some() || !w.outputs.is_empty() || !w.keep_paths.is_empty() {
                     return Err(anyhow::anyhow!("--task, --status, --pr, --output and --keep-path describe a checkout: add --checkout").into());
                 }
-                let owner = owner.map(|o| std::fs::canonicalize(&o).map(|p| p.to_string_lossy().into_owned()).unwrap_or(o));
+                let owner = owner.map(|o| poo::util::canonicalize(&o).map(|p| p.to_string_lossy().into_owned()).unwrap_or(o));
                 set("owner", s(owner));
                 set("kind", s(kind));
                 set("rebuild", s(rebuild));
@@ -2653,7 +2657,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
         }
         let p = poo::util::expand(s);
         if p.is_dir() {
-            roots.push(tilde(&std::fs::canonicalize(&p).unwrap_or(p)));
+            roots.push(tilde(&poo::util::canonicalize(&p).unwrap_or(p)));
         } else {
             eprintln!("  {} is not a folder", s);
         }

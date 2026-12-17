@@ -2,7 +2,10 @@
 
 use crate::util::run_capture;
 use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(windows)]
+use crate::windows::OsStrExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -257,8 +260,20 @@ pub fn check_no_operation(checkout: &Path) -> Result<(), String> {
 // Between commits in a sequence there may be no CHERRY_PICK_HEAD or REVERT_HEAD.
 fn sequence_name(gd: &Path) -> Option<&'static str> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut todo = std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(gd.join("sequencer/todo")).ok()?;
+    #[cfg(unix)]
+    let mut todo = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(gd.join("sequencer/todo")).ok()?
+    };
+    // Windows: never through a symlink or junction either.
+    #[cfg(windows)]
+    let mut todo = {
+        let p = gd.join("sequencer/todo");
+        if std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {
+            return None;
+        }
+        std::fs::File::open(p).ok()?
+    };
     if !todo.metadata().ok()?.is_file() {
         return None;
     }
@@ -1020,7 +1035,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// Unix only: they make symlinks and executable scripts.
+#[cfg(all(test, unix))]
 mod pack_garbage_tests {
     use super::*;
     use std::os::unix::fs::symlink;
@@ -1061,7 +1077,7 @@ mod pack_garbage_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod filter_tests {
     use super::trusted_filter_with;
     use std::os::unix::fs::PermissionsExt;

@@ -11,7 +11,10 @@ use crate::fsutil::{names, read_entries_lite};
 use crate::model::RuleKind;
 use crate::providers::git;
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(windows)]
+use crate::windows::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// Files counted before poo stops and treats the rest as too much to back up.
@@ -306,6 +309,7 @@ fn nested(out: &mut IgnoredData, checkout: &Path, rel: &Path, c: &Count) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     fn sandbox(name: &str) -> PathBuf {
@@ -320,6 +324,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // makes a symlink
     fn finds_data_and_skips_build_output_links_and_checkouts() {
         let d = sandbox("data");
         std::fs::create_dir_all(d.join("runs/deep")).unwrap();
@@ -377,6 +382,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // Unix permissions
     fn unreadable_folders_count_as_over() {
         // Root ignores permissions: the folder reads fine there, nothing to check.
         if unsafe { libc::geteuid() } == 0 {

@@ -11,12 +11,18 @@
 
 use crate::config::state_dir;
 use rayon::prelude::*;
+#[cfg(unix)]
 use std::ffi::{CStr, CString};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(windows)]
+use crate::windows::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+#[cfg(unix)]
+use std::sync::Mutex;
+use std::sync::OnceLock;
 
 /// Where deleted folders wait to be erased.
 pub fn graveyard() -> PathBuf {
@@ -33,22 +39,27 @@ pub struct Erased {
 }
 
 /// An open folder, closed on drop.
+#[cfg(unix)]
 struct Dir(libc::c_int);
 
+#[cfg(unix)]
 impl Drop for Dir {
     fn drop(&mut self) {
         unsafe { libc::close(self.0) };
     }
 }
 
+#[cfg(unix)]
 fn errno() -> i32 {
     io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
+#[cfg(unix)]
 fn strerror(e: i32) -> String {
     io::Error::from_raw_os_error(e).to_string()
 }
 
+#[cfg(unix)]
 #[derive(Default)]
 struct Tally {
     files: AtomicU64,
@@ -58,6 +69,7 @@ struct Tally {
     first_error: Mutex<Option<String>>,
 }
 
+#[cfg(unix)]
 impl Tally {
     fn fail(&self, name: &CStr, what: String) {
         self.errors.fetch_add(1, Ordering::Relaxed);
@@ -68,13 +80,16 @@ impl Tally {
     }
 }
 
+#[cfg(unix)]
 const DIR_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 
+#[cfg(unix)]
 fn fstat(fd: libc::c_int) -> Option<libc::stat> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(st)
 }
 
+#[cfg(unix)]
 fn lstat_at(dir: libc::c_int, name: &CStr) -> Option<libc::stat> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     (unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0).then_some(st)
@@ -83,6 +98,7 @@ fn lstat_at(dir: libc::c_int, name: &CStr) -> Option<libc::stat> {
 /// Why macOS refused to remove an entry with "Operation not permitted", when the entry says
 /// so: a lock flag, System Integrity Protection, or another user's file in a sticky folder.
 /// Names no path, so error reports can carry it.
+#[cfg(unix)]
 fn not_permitted(parent: &Dir, name: &CStr, e: i32) -> String {
     let mut why = strerror(e);
     if e != libc::EPERM {
@@ -113,7 +129,7 @@ fn flag_reason(st: &libc::stat) -> Option<&'static str> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn flag_reason(_: &libc::stat) -> Option<&'static str> {
     None
 }
@@ -121,6 +137,7 @@ fn flag_reason(_: &libc::stat) -> Option<&'static str> {
 /// Opens a folder inside `parent` without following a symlink. A folder without read or
 /// search permission (the Go module cache makes these) gets rwx for its owner, set on the
 /// entry itself and never through a symlink, and is opened again.
+#[cfg(unix)]
 fn open_dir_at(parent: libc::c_int, name: &CStr) -> Result<Dir, i32> {
     let mut fixed = false;
     loop {
@@ -141,6 +158,7 @@ fn open_dir_at(parent: libc::c_int, name: &CStr) -> Result<Dir, i32> {
 
 /// Removes one entry of an open folder. A read-only folder is made writable for its owner
 /// (through its descriptor, so no path is looked up) and the removal tried again.
+#[cfg(unix)]
 fn unlink_at(dir: &Dir, name: &CStr, flags: libc::c_int) -> Result<(), i32> {
     let mut fixed = false;
     loop {
@@ -165,6 +183,7 @@ fn unlink_at(dir: &Dir, name: &CStr, flags: libc::c_int) -> Result<(), i32> {
     }
 }
 
+#[cfg(unix)]
 fn errno_or(e: i32) -> i32 {
     match errno() {
         0 => e,
@@ -173,6 +192,7 @@ fn errno_or(e: i32) -> i32 {
 }
 
 /// The names in an open folder, and whether each is a folder (never through a symlink).
+#[cfg(unix)]
 fn list(dir: &Dir) -> Result<Vec<(CString, bool)>, i32> {
     let fd = unsafe { libc::dup(dir.0) };
     if fd < 0 {
@@ -208,9 +228,11 @@ fn list(dir: &Dir) -> Result<Vec<(CString, bool)>, i32> {
 }
 
 /// Files of one folder are removed in chunks across threads, which helps large flat folders.
+#[cfg(unix)]
 const FILE_CHUNK: usize = 256;
 
 /// Empties an open folder: files first, then each subfolder in parallel.
+#[cfg(unix)]
 fn clear(dir: &Dir, dev: libc::dev_t, t: &Tally, measure: bool) {
     let entries = match list(dir) {
         Ok(v) => v,
@@ -238,6 +260,7 @@ fn clear(dir: &Dir, dev: libc::dev_t, t: &Tally, measure: bool) {
 
 /// Removes `name` from an open folder: a folder is emptied and removed, anything else
 /// (files, symlinks) is unlinked as the entry itself.
+#[cfg(unix)]
 fn remove_entry(parent: &Dir, name: &CStr, dev: libc::dev_t, t: &Tally, measure: bool) {
     match open_dir_at(parent.0, name) {
         Ok(child) => {
@@ -291,6 +314,7 @@ fn pool() -> &'static rayon::ThreadPool {
 }
 
 /// Each folder being erased holds a descriptor; macOS starts processes at 256.
+#[cfg(unix)]
 fn raise_fd_limit() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
@@ -309,6 +333,7 @@ fn raise_fd_limit() {
 /// followed: a symlink there is removed itself. Folders above it are trusted, so callers pass
 /// paths they have checked (the clean floor) or own (the graveyard). Errors do not stop the
 /// rest; the first one is reported with a count.
+#[cfg(unix)]
 pub fn erase(path: &Path, measure: bool) -> Result<Erased, String> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(format!("cannot erase {}", path.display()));
@@ -338,6 +363,12 @@ pub fn erase(path: &Path, measure: bool) -> Result<Erased, String> {
             Err(if n == 1 { format!("could not erase {}", first) } else { format!("could not erase {} entries (first: {})", n, first) })
         }
     }
+}
+
+/// Windows: poo deletes nothing there yet.
+#[cfg(windows)]
+pub fn erase(_path: &Path, _measure: bool) -> Result<Erased, String> {
+    Err(crate::clean::NOT_ON_WINDOWS.into())
 }
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -374,7 +405,12 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         }
         Err(io::Error::last_os_error())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = (from, to);
+        Err(io::Error::new(io::ErrorKind::Unsupported, crate::clean::NOT_ON_WINDOWS))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         if std::fs::symlink_metadata(to).is_ok() {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists));
@@ -423,6 +459,12 @@ fn write_manifest(dir: &Path, moved: &[(PathBuf, PathBuf)]) -> io::Result<()> {
     std::fs::rename(tmp, dir.join(MANIFEST))
 }
 
+#[cfg(windows)]
+fn pid_alive(pid: u32) -> bool {
+    crate::windows::pid_alive(pid)
+}
+
+#[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
     pid > 0 && (unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 || errno() == libc::EPERM)
 }
@@ -570,14 +612,17 @@ pub fn staging_leftovers() -> Vec<PathBuf> {
 }
 
 /// Holds the reaper lock until dropped. One reaper erases at a time; another waits its turn.
+#[cfg(unix)]
 struct ReaperLock(libc::c_int);
 
+#[cfg(unix)]
 impl Drop for ReaperLock {
     fn drop(&mut self) {
         unsafe { libc::close(self.0) };
     }
 }
 
+#[cfg(unix)]
 fn reaper_lock() -> Option<ReaperLock> {
     let dir = state_dir();
     std::fs::create_dir_all(&dir).ok()?;
@@ -595,6 +640,12 @@ fn reaper_lock() -> Option<ReaperLock> {
             return None;
         }
     }
+}
+
+/// Windows: no reaper runs (nothing is ever buried there).
+#[cfg(windows)]
+fn reaper_lock() -> Option<()> {
+    None
 }
 
 /// Erases everything in the graveyard, entries in parallel, until it stays empty. Entries that
@@ -637,9 +688,16 @@ pub fn reap() -> Reaped {
     out
 }
 
+/// Windows: nothing waits in the graveyard there.
+#[cfg(windows)]
+pub fn spawn_reaper() -> bool {
+    false
+}
+
 /// Starts a detached `poo gc` when the graveyard has work. It runs in its own session, so
 /// the clean returning, ^C in the terminal or the app quitting does not stop it. Only a
 /// binary named `poo` spawns one (never a test harness).
+#[cfg(unix)]
 pub fn spawn_reaper() -> bool {
     use std::os::unix::process::CommandExt;
     if pending().is_empty() {

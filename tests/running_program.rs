@@ -1,5 +1,8 @@
 //! A folder a running program was started from is in use: deleting it breaks that process the
 //! next time it starts the program again, and frees nothing until it exits (#67).
+//!
+//! Unix only: it cleans, and cleaning is not supported on Windows yet.
+#![cfg(unix)]
 use poo::{
     catalog,
     clean::{self, CleanOptions},

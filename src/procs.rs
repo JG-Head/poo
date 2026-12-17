@@ -593,6 +593,7 @@ pub fn list() -> Vec<Proc> {
 }
 
 /// Whether to read a process's arguments: build tools and interpreters that may run one.
+#[cfg(unix)]
 fn wants_args(name: &str) -> bool {
     is_build_tool(&native_tool(name), &[]) || is_interpreter(name)
 }
@@ -656,6 +657,7 @@ pub fn try_list() -> Option<Vec<Proc>> {
 }
 
 /// Env vars worth reading from a build process.
+#[cfg(unix)]
 const ENV_KEYS: &[&str] = &["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"];
 
 /// A process's arguments (argv[0] first) and the env vars in ENV_KEYS, or None when they
@@ -690,12 +692,20 @@ fn args_of(pid: i32) -> Option<(Vec<String>, Vec<(String, String)>)> {
     Some((args, env))
 }
 
+#[cfg(unix)]
 fn env_pair(kv: &str) -> Option<(String, String)> {
     let (k, v) = kv.split_once('=')?;
     ENV_KEYS.contains(&k).then(|| (k.to_string(), v.to_string()))
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: poo cannot read other processes' folders there yet, so the list is unknown and
+/// every clean skips (fail closed).
+#[cfg(windows)]
+pub fn try_list() -> Option<Vec<Proc>> {
+    None
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn try_list() -> Option<Vec<Proc>> {
     let mut out = vec![];
     let rd = std::fs::read_dir("/proc").ok()?;
@@ -735,7 +745,10 @@ pub fn is_presence(name: &str) -> bool {
 /// the next time it starts the program again (a CLI spawning itself, a version the installer
 /// moved past while a session kept running), and frees nothing until it exits.
 pub fn running_from<'a>(procs: &'a [Proc], path: &std::path::Path) -> Option<&'a Proc> {
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
+    #[cfg(windows)]
+    use crate::windows::OsStrExt;
     // Bytes, not Path::starts_with: this runs for every item against every process, and
     // comparing component by component cost 0.6 s a scan.
     let dir = path.as_os_str().as_bytes();

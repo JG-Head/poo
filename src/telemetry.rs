@@ -114,11 +114,15 @@ fn os_version() -> String {
 fn identity_words() -> &'static [String] {
     static W: OnceLock<Vec<String>> = OnceLock::new();
     W.get_or_init(|| {
+        #[cfg(unix)]
         use std::ffi::CStr;
         let mut w: Vec<String> = vec![];
         if let Some(u) = home().file_name() {
             w.push(u.to_string_lossy().to_string());
         }
+        #[cfg(windows)]
+        w.extend(["USERNAME", "COMPUTERNAME", "USERDOMAIN"].iter().filter_map(|k| std::env::var(k).ok()));
+        #[cfg(unix)]
         unsafe {
             let pw = libc::getpwuid(libc::getuid());
             if !pw.is_null() {
@@ -537,7 +541,6 @@ fn queued() -> Vec<PathBuf> {
 
 /// Starts a detached sender when reports are waiting. Returns at once.
 pub fn flush_in_background() {
-    use std::os::unix::process::CommandExt;
     if !enabled() || queued().is_empty() {
         return;
     }
@@ -547,12 +550,16 @@ pub fn flush_in_background() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
     unsafe {
+        use std::os::unix::process::CommandExt;
         cmd.pre_exec(|| {
             libc::setsid();
             Ok(())
         });
     }
+    #[cfg(windows)]
+    crate::windows::detach(&mut cmd);
     let _ = cmd.spawn();
 }
 
@@ -566,8 +573,7 @@ pub fn flush() -> usize {
     }
     let _ = std::fs::create_dir_all(dir());
     let Ok(lock) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir().join("send.lock")) else { return 0 };
-    use std::os::unix::io::AsRawFd;
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    if !crate::util::try_lock(&lock) {
         return 0;
     }
     let agent = ureq::Agent::config_builder()

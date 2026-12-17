@@ -104,6 +104,7 @@ fn scan_pace_scales_windows_and_is_settable() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn safety_floor_refuses_dangerous_paths() {
     let home = poo::util::home();
     let h = home.to_string_lossy();
@@ -125,6 +126,7 @@ fn safety_floor_refuses_dangerous_paths() {
 }
 
 #[test]
+#[cfg(unix)] // makes a symlink; on Windows the floor refuses everything
 fn safety_floor_refuses_symlinks_and_repos() {
     let base = std::env::temp_dir().join(format!("poo-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -153,6 +155,7 @@ fn schedule_parsing() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn risks_gate_cleaning_modes() {
     use poo::clean::{admit, CleanOptions};
     let cat = catalog::load(&Config::default());
@@ -176,6 +179,7 @@ fn risks_gate_cleaning_modes() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn running_builds_veto_cleaning_even_with_the_guard_off() {
     use poo::clean::{admit, CleanOptions};
     use poo::procs::Proc;
@@ -419,6 +423,7 @@ fn elsewhere_rules_are_report_only() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn plans_keep_only_what_clean_admits() {
     use poo::plan::{evaluate, freed_total, Admission, Filter};
     let cat = catalog::load(&Config::default());

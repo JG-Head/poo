@@ -18,6 +18,7 @@ fn item(path: &std::path::Path, tier: Tier) -> Item {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn an_explicit_tier_limit_holds_in_every_mode() {
     let dir = std::env::temp_dir().join(format!("poo-max-tier-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

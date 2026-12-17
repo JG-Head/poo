@@ -33,6 +33,8 @@ pub mod tui;
 pub mod update;
 pub mod util;
 pub mod watch;
+#[cfg(windows)]
+pub mod windows;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const REPO: &str = "morajabi/poo";
