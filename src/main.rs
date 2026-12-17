@@ -149,7 +149,7 @@ enum Cmd {
         #[arg(long)]
         free: Option<String>,
         /// Show what would be cleaned and why anything stays; remove nothing.
-        #[arg(long, alias = "stool-sample")]
+        #[arg(long)]
         dry_run: bool,
         /// Do not ask for confirmation.
         #[arg(long, short)]
@@ -186,7 +186,7 @@ enum Cmd {
         /// How much to free, e.g. 20G or 500M.
         size: String,
         /// Show what would be cleaned; remove nothing.
-        #[arg(long, alias = "stool-sample")]
+        #[arg(long)]
         dry_run: bool,
         /// Do not ask for confirmation.
         #[arg(long, short)]
