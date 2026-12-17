@@ -26,6 +26,7 @@
   <a href="https://github.com/morajabi/poo/releases/latest"><img src="https://img.shields.io/github/v/release/morajabi/poo?sort=semver&label=release" alt="Latest release"></a>
   <a href="https://github.com/morajabi/poo/actions/workflows/ci.yml"><img src="https://github.com/morajabi/poo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="#install"><img src="https://img.shields.io/badge/macOS-15%2B-black?logo=apple" alt="macOS 15+"></a>
+  <a href="#linux"><img src="https://img.shields.io/badge/CLI-Linux%20%C2%B7%20Windows-555" alt="CLI on Linux and Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -59,10 +60,15 @@ Install it, give it Full Disk Access, set up the skill for your agents and forge
 
 ## Install
 
+The app is macOS only. The `poo` CLI, which does all the work, also runs on Linux and,
+experimentally, on Windows.
+
+### macOS
+
 **App:** [download Poo.app](https://github.com/morajabi/poo/releases/latest/download/Poo.app.zip)
 and move it to Applications. macOS 15+, signed and notarized. Updates itself.
 
-**CLI** (macOS and Linux):
+**CLI:**
 
 ```sh
 curl -fsSL poo.morajabi.com/install | sh
@@ -76,6 +82,29 @@ Already have the app? Use **Poo › Install Command-Line Tool** instead.
 brew install morajabi/tap/poo             # CLI
 brew install --cask morajabi/tap/poo-app  # Poo.app, with its CLI
 ```
+
+### Linux
+
+The CLI scans and cleans on Linux (x86_64 and arm64), with the same safety checks, and serves
+agents over MCP. There is no desktop app yet. Schedules are saved but not installed: they run
+when `poo schedule tick` runs, so call it every 15 minutes from cron or a systemd user timer.
+
+```sh
+curl -fsSL poo.morajabi.com/install | sh
+```
+
+### Windows (experimental)
+
+The CLI runs on Windows (x86_64), where it scans and reports only: `poo clean` and `poo free`
+refuse, and so do schedules, hooks and agents, because poo cannot yet tell there which
+programs use a folder. There is no desktop app, and poo does not update itself: run the
+installer again to update. In PowerShell:
+
+```powershell
+irm poo.morajabi.com/install.ps1 | iex
+```
+
+It puts `poo.exe` in `%LOCALAPPDATA%\Programs\poo` and adds that folder to your PATH.
 
 Other builds are on the [releases page](https://github.com/morajabi/poo/releases/latest).
 
@@ -191,12 +220,6 @@ Go, JVM, Docker, local models, agent tools and macOS caches. Settings live in
 `~/.config/poo/config.toml`. To add or override rules, see [docs/mods.md](docs/mods.md).
 `poo suggest` drafts rules for big folders nothing explains yet, and `poo mods submit`
 shares one as a pull request after showing you what is sent.
-
-## Windows (experimental)
-
-The CLI runs on Windows, where it scans and reports only. `poo clean` and `poo free` refuse,
-and so do schedules, hooks and agents: poo cannot yet tell there which programs use a folder.
-There is no app, and poo does not update itself there.
 
 ## Development
 
