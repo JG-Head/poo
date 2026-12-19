@@ -98,6 +98,9 @@ bucket = "system"
 group = "App caches"
 kind = "path"
 paths = ["~/Library/Containers/*/Data/Library/Caches"]
+# macOS keeps the rendered wallpapers here, also the ones not on screen now. This rule turns on
+# with Full Disk Access, so they are left out by path.
+path_excludes = ["/com.apple.wallpaper.", "/com.apple.Wallpaper-Settings."]
 enabled = false
 cost = "rebuild"
 contents = true

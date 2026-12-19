@@ -91,7 +91,8 @@ action = "delete"          # delete | trash | command
 - `path` matches fixed locations. `paths` take `~`, `$TMPDIR` and globs; each match is
   one item. `each = true` lists the **children** of each match as separate items instead
   (every folder in `~/Library/Caches`). `files = true` includes files among those
-  children, `extensions` restricts them, `exclude` skips names (globs), `min_age_days`
+  children, `extensions` restricts them, `exclude` skips names (globs), `path_excludes` skips
+  full paths containing any of these texts, `min_age_days`
   keeps only entries untouched for a while, `min_bytes` drops small ones,
   `contents = true` cleans what is inside but keeps the folder, `system = true` allows a
   location outside your home folder.

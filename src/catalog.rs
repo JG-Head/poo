@@ -217,7 +217,7 @@ impl Rule {
         if !self.path_contains.is_empty() && !self.path_contains.iter().any(|s| p.contains(s.as_str())) {
             return false;
         }
-        if self.path_excludes.iter().any(|s| p.contains(s.as_str())) {
+        if self.path_excluded(path) {
             return false;
         }
         for (file, prefix) in &self.contains {
@@ -226,6 +226,12 @@ impl Rule {
             }
         }
         true
+    }
+
+    /// `path_excludes`: full paths this rule leaves alone, whatever else matches.
+    pub fn path_excluded(&self, path: &Path) -> bool {
+        let p = path.to_string_lossy();
+        self.path_excludes.iter().any(|s| p.contains(s.as_str()))
     }
 
     /// The owner command to clean with, when this rule has one and its tool is installed.

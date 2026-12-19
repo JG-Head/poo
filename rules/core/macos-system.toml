@@ -4,8 +4,9 @@
 # rights, are off by default and say so.
 #
 # Not here on purpose: Time Machine local snapshots and unfinished backups (managed with
-# `tmutil`, not files poo can clean), /Library/Updates (owned by Software Update), font
-# caches, CloudKit, Keychains, Preferences and recent-items lists.
+# `tmutil`, not files poo can clean), /Library/Updates (owned by Software Update), wallpapers
+# (downloaded aerials and the wallpaper containers), font caches, CloudKit, Keychains,
+# Preferences and recent-items lists.
 
 [[rule]]
 id = "macos.gpu-shader-caches"
@@ -83,7 +84,7 @@ group = "macOS"
 kind = "path"
 paths = [
   "~/Library/Containers/com.apple.{mediaanalysisd,AppStore,stocks,AMPArtworkAgent,AvatarUI.AvatarPickerMemojiPicker,CoreDevice.CoreDeviceService,NeptuneOneExtension}/Data/Library/Caches",
-  "~/Library/Containers/com.apple.{mediaanalysisd,geod,configurator.xpc.InternetService,wallpaper.extension.aerials,AppleMediaServicesUI.UtilityExtension}/Data/tmp",
+  "~/Library/Containers/com.apple.{mediaanalysisd,geod,configurator.xpc.InternetService,AppleMediaServicesUI.UtilityExtension}/Data/tmp",
   "~/Library/Containers/com.apple.podcasts/Data/tmp/StreamedMedia",
 ]
 enabled = false

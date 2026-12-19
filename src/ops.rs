@@ -464,7 +464,7 @@ pub fn explain(ctx: &Ctx, r: Option<&Report>, raw: &str) -> Value {
             }
         }
     }
-    for rule in ctx.cat.rules.iter().filter(|r| r.kind == RuleKind::Path) {
+    for rule in ctx.cat.rules.iter().filter(|r| r.kind == RuleKind::Path && !r.path_excluded(&p)) {
         for pat in &rule.paths {
             let ep = expand(pat);
             let hits = crate::fsutil::expand_glob(&ep);

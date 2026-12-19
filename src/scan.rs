@@ -532,7 +532,7 @@ fn rule_candidates(rule: &Rule) -> Vec<(PathBuf, &Rule, bool)> {
             for m in matches {
                 if rule.each {
                     for e in read_entries_lite(&m) {
-                        if e.is_symlink || rule.exclude.matches(&e.name) || e.name == ".DS_Store" {
+                        if e.is_symlink || rule.exclude.matches(&e.name) || rule.path_excluded(&e.path) || e.name == ".DS_Store" {
                             continue;
                         }
                         if !e.is_dir {
@@ -553,7 +553,7 @@ fn rule_candidates(rule: &Rule) -> Vec<(PathBuf, &Rule, bool)> {
                     }
                 } else {
                     let name = m.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    if rule.exclude.matches(&name) {
+                    if rule.exclude.matches(&name) || rule.path_excluded(&m) {
                         continue;
                     }
                     found.push((m, rule, false));
