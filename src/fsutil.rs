@@ -192,7 +192,7 @@ fn probe_many(dirs: &[PathBuf]) {
                 continue;
             }
             // Silence is remembered across runs for a while, so later commands skip it at once.
-            if silent.get(d).map_or(false, |t| now - t < SILENT_FOR) {
+            if silent.get(d).map_or(false, |n| n.holds(now, full_disk_access())) {
                 c.insert(d.clone(), false);
                 BLOCKED.lock().unwrap().push(d.clone());
                 continue;
@@ -599,6 +599,26 @@ pub fn dev_of(path: &Path) -> Option<u64> {
 /// leave it alone for a day rather than asking again.
 const SILENT_FOR: i64 = 24 * 60 * 60;
 
+/// When a folder stayed silent, and whether poo had Full Disk Access then.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Silence {
+    at: i64,
+    full_access: bool,
+}
+
+impl Silence {
+    fn recent(&self, now: i64) -> bool {
+        now - self.at < SILENT_FOR
+    }
+
+    /// Whether to skip the folder without asking it again. Full Disk Access answers every
+    /// prompt, so silence from before it was granted says nothing now; silence despite it (a
+    /// hung network volume or cloud provider) still counts.
+    fn holds(&self, now: i64, full_access: bool) -> bool {
+        self.recent(now) && (self.full_access || !full_access)
+    }
+}
+
 fn answered_file() -> PathBuf {
     crate::config::state_dir().join("answered-folders.json")
 }
@@ -639,16 +659,16 @@ fn silent_file() -> PathBuf {
     crate::config::state_dir().join("silent-folders.json")
 }
 
-fn load_silent() -> std::collections::HashMap<PathBuf, i64> {
+fn load_silent() -> HashMap<PathBuf, Silence> {
     std::fs::read(silent_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn remember_silent(dirs: &[PathBuf]) {
     let mut m = load_silent();
     let now = crate::util::now();
-    m.retain(|_, t| now - *t < SILENT_FOR);
+    m.retain(|_, n| n.recent(now));
     for d in dirs {
-        m.insert(d.clone(), now);
+        m.insert(d.clone(), Silence { at: now, full_access: full_disk_access() });
     }
     let f = silent_file();
     let _ = std::fs::create_dir_all(f.parent().unwrap());
@@ -674,5 +694,16 @@ mod prompt_tests {
             assert!(guard_point(&h.join(p).join("x")).map_or(true, |g| !prompts(&g)), "{p}");
         }
         assert!(prompts(Path::new("/Volumes/External")));
+    }
+
+    #[test]
+    fn silence_from_before_full_disk_access_is_forgotten_once_granted() {
+        let before = Silence { at: 1_000, full_access: false };
+        assert!(before.holds(1_060, false));
+        assert!(!before.holds(1_060, true));
+        // Silent despite the access: a hung volume, skipped with or without it.
+        let hung = Silence { at: 1_000, full_access: true };
+        assert!(hung.holds(1_060, true) && hung.holds(1_060, false));
+        assert!(!hung.holds(1_000 + SILENT_FOR, true) && !before.holds(1_000 + SILENT_FOR, false));
     }
 }
