@@ -91,5 +91,12 @@ fn handshake_tools_and_cheap_calls() {
     let msg = bad["structuredContent"]["error"]["message"].as_str().unwrap();
     assert!(msg.contains("list_items"), "unknown tool error should list the tools: {}", msg);
 
+    // recover: an unknown id and a relative `to` are errors, never a write.
+    let r = s.call("backups", json!({"action": "recover", "id": "nope", "dry_run": false, "approved_by_user": true}));
+    assert_eq!(r["isError"], true, "{r}");
+    let r = s.call("backups", json!({"action": "recover", "id": "nope", "to": "rel/dir"}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r["structuredContent"]["error"]["message"].as_str().unwrap().contains("absolute"), "{r}");
+
     assert_eq!(s.send("ping", json!({}))["result"], json!({}));
 }

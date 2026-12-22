@@ -1,3 +1,6 @@
+//! Unix only: makes symlinks, and compares the macOS bulk reader with `read_dir`.
+#![cfg(unix)]
+
 use poo::bulk::read_entries_bulk;
 use poo::fsutil::{read_entries_std, Entry};
 use std::fs;

@@ -1,11 +1,11 @@
 name: site
 
 # The landing page at poo.morajabi.com (GitHub Pages): site/, the screenshots it shows,
-# and install.sh served at /install.
+# install.sh served at /install, and install.ps1.
 on:
   push:
     branches: [main]
-    paths: [site/**, install.sh, docs/images/**, scripts/build-site.sh, .github/workflows/site.yml]
+    paths: [site/**, install.sh, install.ps1, docs/images/**, scripts/build-site.sh, .github/workflows/site.yml]
   workflow_dispatch:
 
 permissions:

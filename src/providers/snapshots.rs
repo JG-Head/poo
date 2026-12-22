@@ -60,8 +60,8 @@ pub fn parse_snapshot_date(s: &str) -> Option<i64> {
     tm.tm_min = mi;
     tm.tm_sec = se;
     tm.tm_isdst = -1;
-    let t = unsafe { libc::mktime(&mut tm) };
-    (t != -1).then_some(t as i64)
+    let t = crate::util::mktime(&mut tm);
+    (t != -1).then_some(t)
 }
 
 /// The date part tmutil wants for `deletelocalsnapshots`.

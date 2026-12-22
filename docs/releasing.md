@@ -25,7 +25,9 @@ version is stamped into the build (`scripts/stamp-version.sh`), never committed;
 release tag `vX.Y.Z` on the commit records it. Bump `major.minor` in `Cargo.toml` to
 start a new series.
 
-**Assets.** `poo-<target>.tar.gz` for macOS and Linux (arm64, x86_64), a universal
+**Assets.** `poo-<target>.tar.gz` for macOS and Linux (arm64, x86_64),
+`poo-x86_64-pc-windows-msvc.zip` for Windows (experimental, unsigned; read by `install.ps1`
+through `SHA256SUMS`, not in `latest.json`: poo does not update itself there), a universal
 `Poo.app.zip`, `latest.json` (read by `install.sh` and `poo update`), `appcast.xml`
 (read by Sparkle) and `SHA256SUMS`.
 

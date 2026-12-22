@@ -26,6 +26,7 @@
   <a href="https://github.com/morajabi/poo/releases/latest"><img src="https://img.shields.io/github/v/release/morajabi/poo?sort=semver&label=release" alt="Latest release"></a>
   <a href="https://github.com/morajabi/poo/actions/workflows/ci.yml"><img src="https://github.com/morajabi/poo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="#install"><img src="https://img.shields.io/badge/macOS-15%2B-black?logo=apple" alt="macOS 15+"></a>
+  <a href="#linux"><img src="https://img.shields.io/badge/CLI-Linux%20%C2%B7%20Windows-555" alt="CLI on Linux and Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -59,10 +60,15 @@ Install it, give it Full Disk Access, set up the skill for your agents and forge
 
 ## Install
 
+The app is macOS only. The `poo` CLI, which does all the work, also runs on Linux and,
+experimentally, on Windows.
+
+### macOS
+
 **App:** [download Poo.app](https://github.com/morajabi/poo/releases/latest/download/Poo.app.zip)
 and move it to Applications. macOS 15+, signed and notarized. Updates itself.
 
-**CLI** (macOS and Linux):
+**CLI:**
 
 ```sh
 curl -fsSL poo.morajabi.com/install | sh
@@ -76,6 +82,29 @@ Already have the app? Use **Poo › Install Command-Line Tool** instead.
 brew install morajabi/tap/poo             # CLI
 brew install --cask morajabi/tap/poo-app  # Poo.app, with its CLI
 ```
+
+### Linux
+
+The CLI scans and cleans on Linux (x86_64 and arm64), with the same safety checks, and serves
+agents over MCP. There is no desktop app yet. Schedules are saved but not installed: they run
+when `poo schedule tick` runs, so call it every 15 minutes from cron or a systemd user timer.
+
+```sh
+curl -fsSL poo.morajabi.com/install | sh
+```
+
+### Windows (experimental)
+
+The CLI runs on Windows (x86_64), where it scans and reports only: `poo clean` and `poo free`
+refuse, and so do schedules, hooks and agents, because poo cannot yet tell there which
+programs use a folder. There is no desktop app, and poo does not update itself: run the
+installer again to update. In PowerShell:
+
+```powershell
+irm poo.morajabi.com/install.ps1 | iex
+```
+
+It puts `poo.exe` in `%LOCALAPPDATA%\Programs\poo` and adds that folder to your PATH.
 
 Other builds are on the [releases page](https://github.com/morajabi/poo/releases/latest).
 
@@ -114,8 +143,14 @@ Homebrew.
 | idle | builds of older checkouts, untouched for hours | stale, deep, emergency |
 | warm | in active use | deep, emergency |
 | hot | a build or its app is running | never |
-| review | big downloads, unknown folders, uncommitted worktrees | never |
+| review | big downloads, unknown folders, uncommitted worktrees, build folders holding a likely credential | never |
 | protected | data, Docker volumes, projects you protected | never |
+
+A build folder holding a file named like a credential (`.env`, `*.p12`, `*.p8`, `*.jks`,
+`*.keystore`, `*.key`, an SSH key) goes to `review`, and so does one poo could not finish
+checking. Only names are read, never contents. Example `.env` files and downloaded dependencies
+inside the folder (node_modules, SwiftPM checkouts, Pods) are skipped: reinstalling brings
+those back.
 
 Schedules and the low-disk guard stop at `idle` by default. Nothing automatic ever touches
 `review` or `protected`. Change what counts as safe in Settings or with `poo config`.
@@ -123,14 +158,22 @@ Schedules and the low-disk guard stop at `idle` by default. Nothing automatic ev
 ## Safety
 
 - Nothing is deleted until you confirm it or turn on a schedule or hook.
+- A worktree with a Git bisect, rebase, merge, cherry-pick or revert in progress is kept,
+  checked again right before removal; only `--dangerously-include-protected` removes it.
 - Worktrees are backed up first: uncommitted work is stashed, detached commits saved to a
   branch, small ignored files like `.env` copied aside. `poo backups` restores them.
   Other ignored files go with the worktree; `backup.ignored_data = true` backs up the ones
   no rule explains (run output, notes) and data like archives and local databases too, and
   keeps a worktree whose backup would not fit in `backup.max_backup_bytes`. Once a worktree
-  is gone, `poo backups restore <id> --to <folder>` puts its files into the recreated checkout.
+  is gone, `poo backups recover <id>` puts it back in one step: it recreates the worktree at
+  its branch (or its commit, if the branch moved), applies its stash and copies its files back,
+  in its old folder or `--to <folder>`, which must be new or empty. `--dry-run` shows the steps
+  first; the backups stay until you prune them.
 - Folders git ignores in a project that no rule explains are shown, never cleaned.
-- poo skips projects with a running build or agent, never deletes through a symlink or
+- Pack files Git itself reports as garbage (left by an interrupted fetch or repack) are shown
+  once per repository, with each file's size and age, never cleaned: the item says how `git gc`
+  removes them. Anything Git's answer leaves unclear is skipped.
+- poo skips projects with a running build or agent and anything a running program was started from (an old CLI version a session still runs), never deletes through a symlink or
   outside your home and temp folders, and never touches `.ssh`, Keychains or iCloud Drive.
   The one exception is a root you added on an external drive (`poo roots add
   /Volumes/SSD/dev`): build output and dependencies inside it clean as they do in home.

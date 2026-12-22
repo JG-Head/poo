@@ -172,8 +172,17 @@ fn lint_artifact(spec: &RuleSpec, cat: &Catalog, out: &mut Vec<Finding>) {
         return;
     }
     // children_all is a fingerprint (pyvenv.cfg, CMakeCache.txt) and counts as a marker too.
-    let marker = !parent.is_empty() || !parent_all.is_empty() || !path_contains.is_empty() || !children_all.is_empty();
-    let proof = !children.is_empty() || ignored || parent_all.len() >= 2 || !path_contains.is_empty();
+    let params = spec.params.as_ref().or_else(|| base.map(|r| &r.params));
+    let ancestor_marker = params.is_some_and(|p| ["parent_name", "grandparent_file"].iter().all(|key| {
+        p.get(*key).and_then(|v| v.as_str()).is_some_and(crate::catalog::is_single_name)
+    }));
+    let marker = !parent.is_empty() || !parent_all.is_empty() || !path_contains.is_empty() || !children_all.is_empty() || ancestor_marker;
+    let named_proof = params.and_then(|p| p.get("children_by_name")).and_then(|v| v.as_table()).is_some_and(|layouts| {
+        generic.iter().all(|name| layouts.get(name.as_str()).and_then(|v| v.as_array()).is_some_and(|patterns| {
+            !patterns.is_empty() && patterns.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty() && globset::Glob::new(s).is_ok()))
+        }))
+    });
+    let proof = !children.is_empty() || named_proof || ignored || parent_all.len() >= 2 || !path_contains.is_empty();
     let shown = generic.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
     if !marker {
         out.push(f(Error, id, format!("`{}` is a generic name: add parent_any (a file next to it, like Cargo.toml) or path_contains", shown)));
@@ -293,6 +302,10 @@ pub fn fixture_matches(rule: &Rule, fx: &Fixture) -> bool {
         return ok;
     }
     let path = fx.path.clone().unwrap_or_else(|| format!("/x/project/{}", fx.name));
+    if let Some(file) = rule.param_str("grandparent_file") {
+        let context = crate::catalog::is_single_name(&file) && fx.parent.iter().any(|n| n == &file);
+        return rule.matches_artifact_with_context(&fx.name, Path::new(&path), &fx.parent, &fx.children, context);
+    }
     rule.matches_artifact(&fx.name, Path::new(&path), &fx.parent, &fx.children)
 }
 
@@ -327,12 +340,12 @@ pub fn check_fixtures(cat: &Catalog, dir: &Path) -> Vec<Finding> {
 
 /// Rule ids in rules/core at a git ref, for "what is new in this pull request".
 pub fn core_ids_at(repo: &Path, git_ref: &str) -> Result<HashSet<String>> {
-    let list = run_capture(&["git", "-C", &repo.to_string_lossy(), "ls-tree", "--name-only", git_ref, "rules/core/"], 20)
+    let list = crate::providers::git::git(repo, &["ls-tree", "--name-only", git_ref, "rules/core/"], 20)
         .context("git ls-tree failed (is the base ref fetched?)")?;
     let mut ids = HashSet::new();
     for file in list.lines().filter(|l| l.ends_with(".toml")) {
         let spec = format!("{}:{}", git_ref, file);
-        let text = run_capture(&["git", "-C", &repo.to_string_lossy(), "show", &spec], 20).unwrap_or_default();
+        let text = crate::providers::git::git(repo, &["show", &spec], 20).unwrap_or_default();
         if let Ok(m) = toml::from_str::<ModFile>(&text) {
             ids.extend(m.rule.into_iter().map(|r| r.id));
         }
@@ -999,7 +1012,7 @@ pub fn open_pr(sub: &Submission) -> Result<String> {
         bail!("gh is not installed");
     }
     let gh = |args: &[&str]| -> Result<String> {
-        let out = std::process::Command::new("gh").args(args).output().context("running gh")?;
+        let out = crate::util::tool_command("gh").context("gh is not installed")?.args(args).output().context("running gh")?;
         if !out.status.success() {
             bail!("gh {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim());
         }

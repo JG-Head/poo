@@ -34,14 +34,19 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
     let (tx, rx) = mpsc::channel::<Vec<PathBuf>>();
     let w = watched.clone();
     std::thread::spawn(move || crate::fsevents::watch(&w, 0.5, tx));
+    // The app starts it (macOS only): leave with the app.
+    #[cfg(unix)]
     let parent = unsafe { libc::getppid() };
     // Started with a pipe on stdin (the app): leave when it closes, even if the app crashed.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(0, &mut st) } == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFIFO {
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            std::process::exit(0);
-        });
+    #[cfg(unix)]
+    {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(0, &mut st) } == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFIFO {
+            std::thread::spawn(|| {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                std::process::exit(0);
+            });
+        }
     }
     let state = crate::config::state_dir();
     let config_file = crate::config::config_dir().join("config.toml");
@@ -58,6 +63,7 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
     let mut held_since: Option<Instant> = None;
     loop {
         // Started by the app: leave with it.
+        #[cfg(unix)]
         if parent != 1 && unsafe { libc::getppid() } == 1 {
             return Ok(());
         }
@@ -117,9 +123,11 @@ fn update(ctx: &Ctx, o: &WatchOptions, _changed: usize) -> HashSet<PathBuf> {
     let (r, incremental, lock) = match scan::scan_turn(true) {
         scan::ScanTurn::Done(r) => (r, true, None),
         scan::ScanTurn::Go(lock) => {
-            let (r, incremental) = match scan::scan_incremental(&ctx.cfg, &ctx.cat, &ScanOptions::default()) {
+            // Nobody waits on these: they follow what changes, at background priority.
+            let opts = ScanOptions { background: true, ..Default::default() };
+            let (r, incremental) = match scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
                 Some(r) => (r, true),
-                None => (scan::scan(&ctx.cfg, &ctx.cat, &ScanOptions::default()), false),
+                None => (scan::scan(&ctx.cfg, &ctx.cat, &opts), false),
             };
             if let Err(e) = scan::save_report(&r) {
                 emit(o.json, json!({"event": "error", "message": e.to_string()}), &format!("could not save the report: {}", e));
@@ -166,8 +174,6 @@ fn emit(json: bool, v: Value, human: &str) {
 
 /// Local wall-clock time as HH:MM:SS.
 fn clock(secs: i64) -> String {
-    let t = secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+    let tm = crate::util::local_tm(secs);
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }

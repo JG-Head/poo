@@ -91,19 +91,23 @@ action = "delete"          # delete | trash | command
 - `path` matches fixed locations. `paths` take `~`, `$TMPDIR` and globs; each match is
   one item. `each = true` lists the **children** of each match as separate items instead
   (every folder in `~/Library/Caches`). `files = true` includes files among those
-  children, `extensions` restricts them, `exclude` skips names (globs), `min_age_days`
+  children, `extensions` restricts them, `exclude` skips names (globs), `path_excludes` skips
+  full paths containing any of these texts, `min_age_days`
   keeps only entries untouched for a while, `min_bytes` drops small ones,
   `contents = true` cleans what is inside but keeps the folder, `system = true` allows a
   location outside your home folder.
   An exact path in one rule beats the same path produced by another rule's `each`, and a
   path claimed by a more specific rule is subtracted from its parent's size.
-  `params.artifacts_below = 3` on an `each` rule looks up to that many levels below each
-  child for folders an artifact rule recognises (DerivedData a tool keeps per worktree in
+  `params.artifacts_below = 3` on an `each` or artifact rule looks up to that many levels below
+  each matched folder for folders an artifact rule recognises (DerivedData a tool keeps per worktree in
   `~/.cache/<tool>`): each becomes its own item, with its own tier and running-build check,
-  and the child keeps the rest. A child that is itself an artifact takes that rule. Checkouts
-  are not searched.
+  and the matched folder keeps the rest. An `each` child that is itself an artifact takes that rule.
+  Checkouts are not searched. `params.artifacts_below_rules` optionally limits discovery to
+  the listed rule IDs. `params.parent_name` and `params.grandparent_file` require a real
+  parent directory of that name and a file in its parent. `params.children_by_name` maps
+  name globs to lists of child globs, at least one of which must match for that name.
 - `provider` asks a provider for items. Built-in providers: `git-worktrees`,
-  `git-ignored`, `xcode-derived-data`, `simulator-devices`, `simulator-runtimes`,
+  `git-ignored`, `git-pack-garbage`, `xcode-derived-data`, `simulator-devices`, `simulator-runtimes`,
   `docker`, `homebrew`, `versions`, `exec`. Providers take parameters under `params`.
   `versions` lists old versions in `params.path`, keeping the one any `params.active`
   symlink points into and the newest `params.keep` others.
@@ -175,11 +179,19 @@ Every item carries `risks`. Each risk names the mode that may clean it anyway:
 | mode (JSON) | CLI flag | allows |
 |---|---|---|
 | `safe` | (default) | items without risks; plans and schedules only ever use this |
-| `in-use` | `--include-in-use` | `recent`, `agent-active`, `review`, `whole-checkout`, `dirty` (poo stashes the real changes first, never build output) |
-| `dangerous` | `--dangerously-include-protected` | `build-running`, `app-running`, `data`, `protected`, `unreachable-commits` (saved to a `poo/<name>` branch first), paths outside your home folder except system trees (your own `roots` on an external drive need no flag) |
+| `in-use` | `--include-in-use` | `recent`, `agent-active`, `review`, `whole-checkout`, `dirty` (poo stashes the real changes first, never build output), `credential` and `credential-check-incomplete` (a build folder holding a file named like a key or `.env`, or one poo could not finish checking) |
+| `dangerous` | `--dangerously-include-protected` | `build-running`, `app-running` (also a running program started from inside the item, such as a Claude Code version a session still runs), `data`, `protected`, `unreachable-commits` (saved to a `poo/<name>` branch first), `git-operation` (a bisect, rebase, merge, cherry-pick or revert paused in a worktree, which removal loses), paths outside your home folder except system trees (your own `roots` on an external drive need no flag) |
 
 Status labels people see: junk, unused (cold), idle, in use (warm), active now (hot), check
 first (review), kept (protected).
+
+A clean looks again at what changed since the scan, so a folder used since is not cleaned by
+the tier the scan gave it: a file inside it modified within `scan.hot_minutes` is `recent`
+(`--include-in-use`), and one modified since the scan, longer ago, makes it at least warm, so
+a run capped below warm (an agent's autonomy tier, a schedule) leaves it. Junk is only looked
+at when its rule lists what sat untouched (`min_age_days`) or it keeps items inside it; then
+any change since the scan needs `--include-in-use`. A folder poo cannot read all of, or not
+within 20 seconds, counts as used.
 
 ## Hints
 
@@ -231,9 +243,9 @@ ignored folder poo cannot read, stays (risk `ignored-data`) until
 `--dangerously-include-protected` erases it, so give recurring tool or scratch folders a rule
 in your mod. It also stashes uncommitted work when you chose `--include-in-use`, and saves
 detached commits to a `poo/` branch. Every one is recorded: `poo backups` lists them,
-`poo backups restore <id>` copies files back into the worktree (never overwriting); once the
-worktree is gone, recreate it and pass `--to <folder>`, or copy them from the backup folder
-`poo backups` shows. `poo backups prune <id>|--older-than 30d` removes them. File backups have a budget
+`poo backups restore <id>` copies files back into the worktree (never overwriting), and once the
+worktree is gone `poo backups recover <id>` recreates it at its branch or commit, applies its
+stash and copies its files back, all in one step (in its old folder, or `--to` a new or empty one). `poo backups prune <id>|--older-than 30d` removes them. File backups have a budget
 (`backup.max_backup_bytes`, 2 GB) and an age limit (`backup.auto_prune_days`, 90); stashes
 and branches stay until you prune them unless `backup.auto_prune_git = true`.
 `backup.use_trash = true` moves deleted folders to the Trash instead.
@@ -457,6 +469,9 @@ hot_minutes = 60
 warm_days = 7
 idle_days = 3
 pace = "default"               # relaxed doubles every window, eager halves
+threads = 0                    # scan threads; 0 is half the logical cores (POO_SCAN_THREADS overrides)
+low_priority = true            # `poo watch` scans yield CPU and disk to your work (macOS)
+mcp_wait_seconds = 20          # agents wait this long for a scan, then get the last report (clean by ids: no wait; by plan: busy)
 
 [menubar]
 show = true                    # Poo.app follows these too, live

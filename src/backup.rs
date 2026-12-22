@@ -36,6 +36,16 @@ pub struct Backup {
     /// Filled in when listing.
     #[serde(default)]
     pub exists: bool,
+    /// The commit the worktree had checked out when poo removed it. Every backup from one
+    /// removal carries it and shares `at`, `item` and `source`: `recover` finds the set by them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The branch it had checked out; none when detached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The stash commit itself (stash kind), which stays valid as other stashes come and go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stash_oid: Option<String>,
 }
 
 pub fn dir() -> PathBuf {
@@ -52,6 +62,13 @@ pub fn new_folder(label: &str) -> std::io::Result<PathBuf> {
     let safe: String = label.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
     let parent = dir().join(date);
     std::fs::create_dir_all(&parent)?;
+    // Backups hold copies of .env and other secrets: only the user may look inside.
+    // (Windows never backs up: it never cleans.)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir(), std::fs::Permissions::from_mode(0o700))?;
+    }
     let base = format!("{}-{}", time, safe);
     for n in 1u32.. {
         let path = if n == 1 { parent.join(&base) } else { parent.join(format!("{}-{}", base, n)) };
@@ -145,7 +162,7 @@ fn write_all(list: &[Backup]) -> Result<()> {
 }
 
 fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    let out = crate::providers::git::command(Path::new(dir)).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
@@ -338,6 +355,220 @@ pub fn restore(id: &str, to: Option<&Path>) -> Result<(String, u64)> {
         )),
         _ => bail!("unknown backup kind"),
     }
+}
+
+/// The commit of the stash with this message, while it is in the stash list.
+pub fn stash_oid(repo: &str, message: &str) -> Option<String> {
+    if message.is_empty() {
+        return None; // would match any stash
+    }
+    let out = git(repo, &["stash", "list", "--format=%H%x00%gs"])?;
+    out.lines().find_map(|l| {
+        let (oid, subject) = l.split_once('\0')?;
+        subject.ends_with(message).then(|| oid.to_string())
+    })
+}
+
+/// A recorded backup by id, whether or not what it saved is still there.
+pub fn get(id: &str) -> Option<Backup> {
+    read_all().into_iter().find(|b| b.id == id)
+}
+
+/// What `recover` did, or would do on a dry run.
+#[derive(Debug, Serialize)]
+pub struct Recovery {
+    pub dry_run: bool,
+    /// The worktree's folder.
+    pub path: String,
+    pub repo: String,
+    /// The commit checked out there.
+    pub head: String,
+    /// The branch checked out; none when detached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The stash commit applied in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stash: Option<String>,
+    /// Files copied back from the file backup.
+    pub files: u64,
+    /// Every backup from that removal. Recovering leaves them all in place.
+    pub backups: Vec<String>,
+    /// What was done, in order (what would be, on a dry run).
+    pub steps: Vec<String>,
+    /// Pieces the removal saved that are gone now.
+    pub missing: Vec<String>,
+}
+
+fn short(oid: &str) -> &str {
+    &oid[..oid.len().min(12)]
+}
+
+/// Puts a worktree poo removed back in one step, from any backup of that removal: `git
+/// worktree add` at its branch (or its commit, when the branch has moved or is checked out
+/// elsewhere), the stash applied on top, then the file backup copied in without overwriting.
+/// It goes into the old folder, or `to`, which must not exist yet or be an empty folder.
+/// git runs as everywhere in poo: no hooks, no fsmonitor, none of the repository's own
+/// filters. The backups stay.
+pub fn recover(id: &str, to: Option<&Path>, dry_run: bool) -> Result<Recovery> {
+    use crate::providers::git::{command_without_drivers, worktrees};
+    let dry_run = dry_run || crate::clean::read_only();
+    let all = read_all();
+    let b = all.iter().find(|b| b.id == id).ok_or_else(|| anyhow!("no backup `{}`", id))?;
+    // One removal: every backup it made shares its time, its item and its folder.
+    let set: Vec<&Backup> = all.iter().filter(|x| x.at == b.at && x.source == b.source && x.item == b.item).collect();
+    // The last one written asked git last.
+    let Some(latest) = set.iter().rev().find(|x| x.head.is_some()) else {
+        bail!(
+            "backup `{}` has no recorded commit (it predates `poo backups recover`); recreate the worktree with git worktree add, then run poo backups restore <its file backup> --to <its folder>",
+            id
+        );
+    };
+    let head = latest.head.clone().unwrap_or_default();
+    let repo = b.repo.clone().ok_or_else(|| anyhow!("backup `{}` has no repository", id))?;
+    if !Path::new(&repo).is_dir() {
+        bail!("its repository {} is gone", tilde(Path::new(&repo)));
+    }
+    if git(&repo, &["rev-parse", "--verify", "-q", &format!("{}^{{commit}}", head)]).is_none() {
+        bail!("commit {} is no longer in {}", short(&head), tilde(Path::new(&repo)));
+    }
+
+    let target = match to {
+        Some(t) => {
+            let t = if t.is_absolute() { t.to_path_buf() } else { std::env::current_dir()?.join(t) };
+            // `--to ../x`: the folder it names, as the system resolves it.
+            match (t.parent().and_then(|p| std::fs::canonicalize(p).ok()), t.file_name()) {
+                (Some(p), Some(n)) => p.join(n),
+                _ => t,
+            }
+        }
+        None => PathBuf::from(&b.source),
+    };
+    let elsewhere = "pass --to <a new or empty folder>";
+    match std::fs::symlink_metadata(&target) {
+        Ok(m) if m.file_type().is_symlink() => bail!("{} is a symbolic link; {}", tilde(&target), elsewhere),
+        Ok(m) if !m.is_dir() => bail!("{} exists and is not a folder; {}", tilde(&target), elsewhere),
+        Ok(_) if std::fs::read_dir(&target)?.next().is_some() => bail!("{} exists and is not empty; {}", tilde(&target), elsewhere),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => bail!("cannot check {}: {}", tilde(&target), e),
+    }
+
+    let mut steps = vec![];
+    let mut missing = vec![];
+    // Where to check out: its branch while that still points at the commit it had.
+    let would = |done: &str, todo: &str| if dry_run { todo.to_string() } else { done.to_string() };
+    let at = tilde(&target);
+    let (args, branch): (Vec<String>, Option<String>) = match latest.branch.clone() {
+        None => {
+            steps.push(format!("{} the worktree at {}, detached at {}", would("recreated", "recreate"), at, short(&head)));
+            (vec!["--detach".into(), target.to_string_lossy().into(), head.clone()], None)
+        }
+        Some(br) => {
+            let tip = git(&repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{}", br)]).map(|s| s.trim().to_string());
+            let used = worktrees(Path::new(&repo)).into_iter().find(|w| w.branch.as_deref() == Some(br.as_str()));
+            match (tip, used) {
+                (None, _) => {
+                    steps.push(format!("{} the worktree at {} on branch {}, made again at {} (it was deleted)", would("recreated", "recreate"), at, br, short(&head)));
+                    (vec!["-b".into(), br.clone(), target.to_string_lossy().into(), head.clone()], Some(br))
+                }
+                (Some(_), Some(w)) => {
+                    steps.push(format!(
+                        "{} the worktree at {}, detached at {}: branch {} is checked out in {}",
+                        would("recreated", "recreate"),
+                        at,
+                        short(&head),
+                        br,
+                        tilde(&w.path)
+                    ));
+                    (vec!["--detach".into(), target.to_string_lossy().into(), head.clone()], None)
+                }
+                (Some(tip), None) if tip == head => {
+                    steps.push(format!("{} the worktree at {} on branch {} ({})", would("recreated", "recreate"), at, br, short(&head)));
+                    (vec![target.to_string_lossy().into(), br.clone()], Some(br))
+                }
+                (Some(tip), None) => {
+                    steps.push(format!(
+                        "{} the worktree at {}, detached at {}: branch {} has moved to {} since; git switch {} there when you want it",
+                        would("recreated", "recreate"),
+                        at,
+                        short(&head),
+                        br,
+                        short(&tip),
+                        br
+                    ));
+                    (vec!["--detach".into(), target.to_string_lossy().into(), head.clone()], None)
+                }
+            }
+        }
+    };
+
+    // The stash, by its commit: still there even when other stashes came and went.
+    let stash_backup = set.iter().find(|x| x.kind == "stash");
+    let stash = stash_backup.and_then(|s| {
+        let oid = s.stash_oid.clone().or_else(|| stash_oid(&repo, s.r#ref.as_deref().unwrap_or_default()))?;
+        git(&repo, &["rev-parse", "--verify", "-q", &format!("{}^{{commit}}", oid)]).map(|_| oid)
+    });
+    match (stash_backup, &stash) {
+        (Some(s), None) => missing.push(format!("stash \"{}\" (backup {})", s.r#ref.as_deref().unwrap_or_default(), s.id)),
+        (Some(s), Some(oid)) => steps.push(format!("{} stash {} (backup {})", would("applied", "apply"), short(oid), s.id)),
+        _ => {}
+    }
+    let files = set.iter().find(|x| x.kind == "files");
+    let files_dir = files.and_then(|f| f.path.as_deref()).map(Path::new).filter(|p| p.is_dir());
+    match (files, files_dir) {
+        (Some(f), None) => missing.push(format!("file backup {} ({})", f.id, f.path.as_deref().map(|p| tilde(Path::new(p))).unwrap_or_default())),
+        (Some(f), Some(_)) if dry_run => steps.push(format!("restore {} from backup {}", crate::util::plural(f.files, "file"), f.id)),
+        _ => {}
+    }
+    let mut r = Recovery {
+        dry_run,
+        path: target.to_string_lossy().into(),
+        repo: repo.clone(),
+        head: head.clone(),
+        branch,
+        stash: stash.clone(),
+        files: 0,
+        backups: set.iter().map(|x| x.id.clone()).collect(),
+        steps,
+        missing,
+    };
+    if dry_run {
+        return Ok(r);
+    }
+
+    // Checking out rereads every file through the repository's filters: none of its own.
+    let mut add = command_without_drivers(Path::new(&repo)).ok_or_else(|| anyhow!("could not read the repository's git config"))?;
+    add.args(["worktree", "add"]).args(&args);
+    let out = add.output()?;
+    if !out.status.success() {
+        bail!("git worktree add failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let mut failed = None;
+    if let Some(oid) = &stash {
+        let mut apply = command_without_drivers(&target).ok_or_else(|| anyhow!("could not read the repository's git config"))?;
+        apply.args(["stash", "apply", "--index", oid]);
+        let out = apply.output()?;
+        if !out.status.success() {
+            let said = String::from_utf8_lossy(&out.stderr);
+            let said = if said.trim().is_empty() { String::from_utf8_lossy(&out.stdout) } else { said };
+            r.steps.retain(|s| !s.starts_with("applied stash"));
+            failed = Some(format!(
+                "git stash apply failed: {}. The stash is unchanged; finish it in {} with git stash apply --index {}",
+                said.trim(),
+                at,
+                oid
+            ));
+        }
+    }
+    if let (Some(f), Some(_)) = (files, files_dir) {
+        let (msg, n) = restore(&f.id, Some(&target))?;
+        r.steps.push(msg);
+        r.files = n;
+    }
+    if let Some(e) = failed {
+        bail!("{}; {}", r.steps.join("; "), e);
+    }
+    Ok(r)
 }
 
 fn walk(d: &Path) -> Vec<PathBuf> {

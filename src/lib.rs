@@ -15,6 +15,7 @@ pub mod clean;
 pub mod config;
 pub mod diskmap;
 pub mod contrib;
+mod credentials;
 pub mod delete;
 pub mod files;
 pub mod fsevents;
@@ -34,6 +35,7 @@ pub mod model;
 pub mod plan;
 pub mod procs;
 pub mod providers;
+pub mod recent;
 pub mod scan;
 pub mod schedule;
 pub mod startup;
@@ -42,6 +44,8 @@ pub mod tui;
 pub mod update;
 pub mod util;
 pub mod watch;
+#[cfg(windows)]
+pub mod windows;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const REPO: &str = "morajabi/poo";

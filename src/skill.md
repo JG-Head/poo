@@ -14,15 +14,18 @@ item gets a tier that says how much regret cleaning it causes.
 ## Rules for you
 
 - Never delete files yourself (`rm`, `git clean`, `docker system prune`...).
-  Clean through poo: it re-checks each item right before deleting, skips
-  worktrees with uncommitted changes (with `--include-in-use` it stashes them
-  first), skips anything a running build may be using and never leaves its safety floor.
+  Clean through poo: it re-checks each item right before deleting (anything used
+  since the scan needs `--include-in-use`), skips worktrees with uncommitted changes
+  (with `--include-in-use` it stashes them first), skips anything a running build may be
+  using and never leaves its safety floor.
 - Junk and cold items may be cleaned when the user asked you to free space or clean.
   Idle and warm items need the user's OK unless `poo config get agents.auto_clean_max_tier`
   allows them. Hot, review and protected items: show them and let the user decide.
   When you clean without asking, add `--max-tier auto` so poo itself skips everything
   above the autonomy tier (`poo clean --plan stale --yes --max-tier auto`). `--yes`
   means "the user approved these items"; never pass it for items they have not seen.
+  After the user approves a preview, clean its ids (`poo clean <id>... --yes`), not
+  `--plan`, which plans again and may add items found since.
   When you need an OK, end your turn with the list and one question.
 - Items carry `risks`, each needing a mode: `--include-in-use` (used in the last hour,
   an agent or editor open in that checkout, uncommitted work which poo stashes first,
@@ -31,6 +34,9 @@ item gets a tier that says how much regret cleaning it causes.
   Use a mode only after the user agreed to it for those items; quote poo's warnings.
 - Before cleaning, poo backs up what removal would lose (small ignored config files,
   stashes, rescue branches) and lists them in `poo backups`. Tell the user about them.
+  To bring a removed worktree back, `poo backups recover <id> --dry-run` (any of its backup
+  ids) shows the steps; with `--yes` it recreates the worktree at its branch, applies the
+  stash and copies the files back, in its old folder or `--to <new or empty folder>`.
 - Before cleaning anything beyond junk, show the user what goes: sizes, tiers and
   reasons from poo's output.
 - Use IDs and paths exactly as poo prints them. Do not predict them.
@@ -138,15 +144,20 @@ MCP: `poo mcp` serves the same as tools (`overview`, `list_items`, `inspect`,
 `setup_brief`, `schedules`, `backups`, `growth`, `processes`, `history`). `catalog` without
 arguments is a summary; pass `bucket`, `tag`, `stack`, `id` or `query` for full rules.
 `plan` and `clean` take a `mode` (safe, in-use, dangerous) and the same filters
-(`bucket`, `tier`, `project`, `min_size`); `clean {plan}` with the same filters takes
-what that `plan` listed, though an item that changed since (a new commit, a running
-build) is skipped and says why. A `plan` with `free` that falls short says
+(`bucket`, `tier`, `project`, `min_size`). `clean {plan}` plans again from the latest
+scan, so it can take items found after the user saw the preview: to clean what the user
+approved, pass the `ids` that `plan` returned. Either way an item that changed since (a new
+commit, a running build) is skipped and says why. A `plan` with `free` that falls short says
 `reached: false` and how much more another mode would free. `clean` defaults to a dry
 run; a dry run lists in `needs_approval` the items that need the user's yes, and a real
 run refuses them until `approved_by_user`. `schedules` add/enable/run, `backups prune`
-and `configure` changes that loosen safety answer `needs_approval` with a preview the
+and `recover`, and `configure` changes that loosen safety answer `needs_approval` with a preview the
 same way. Pass `approved_by_user: true` only after the user saw that exact preview and
 said yes.
+While a scan is still running, a tool answers from the last report and the first of its
+`warnings` says how old that is. `clean` with ids picked from it does not wait: it checks
+each item again (used since the scan, a running build...) and skips what no longer holds.
+`clean` by plan, or with an id that report lacks, answers `busy` and cleans nothing.
 A clean returns as soon as folders are moved aside; `erasing_bytes` in its result is
 what a background erase is still freeing, so `disk_free_after` catches up seconds later.
 
@@ -175,7 +186,7 @@ Before adding or enabling one, show `poo schedule presets` for it and `poo plan 
   build output goes with them and the branch stays. A worktree with a chat open in Orca is in use,
   even when the chat is done and no agent is running. Worktrees with uncommitted changes
   are skipped by default; with `--include-in-use` poo stashes the changes first
-  (recoverable from `git stash list` and `poo backups`).
+  (recoverable with `poo backups recover <id>`, or `git stash list`).
 - Duplicated builds: the same repo across many worktrees often costs 10-25 GB
   each (DerivedData, .build, target, node_modules). `poo ls --query <repo>` shows it.
 

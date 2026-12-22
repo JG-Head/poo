@@ -335,6 +335,10 @@ pub fn safe_configured_roots(roots: &[String]) -> Vec<PathBuf> {
     }
 }
 
+/// Why every clean refuses on Windows. poo cannot yet tell there whether a build, an app or
+/// an agent is using a folder, and its deleting code is written for macOS and Linux.
+pub const NOT_ON_WINDOWS: &str = "cleaning is not supported on Windows yet: poo scans and reports there, and deletes nothing";
+
 /// The floor. In danger mode a few checks loosen; the rest always hold.
 pub fn floor_check(item: &Item, rule_kind: Option<RuleKind>, rule_system: bool, mode: RiskLevel) -> Result<Vec<String>, String> {
     floor_check_inner(item, rule_kind, rule_system, false, mode, &[])
@@ -347,6 +351,10 @@ pub fn floor_check_rule(item: &Item, rule: Option<&crate::catalog::Rule>, mode: 
 }
 
 fn floor_check_inner(item: &Item, rule_kind: Option<RuleKind>, rule_system: bool, in_bundle_ok: bool, mode: RiskLevel, allowed_roots: &[PathBuf]) -> Result<Vec<String>, String> {
+    // Windows is scan and report only: nothing passes the floor there, commands included.
+    if cfg!(windows) {
+        return Err(NOT_ON_WINDOWS.into());
+    }
     let mut warnings = vec![];
     let only_under = clean_only_under().transpose()?;
     if only_under.is_some() && item.path.contains("://") {
@@ -499,8 +507,8 @@ fn still_matches(item: &Item, cat: &Catalog) -> Result<(), String> {
             return Err("no longer matches its rule".into());
         }
         if rule.ignored {
-            let ok = std::process::Command::new("git")
-                .args(["--no-optional-locks", "-C", &parent.to_string_lossy(), "check-ignore", "-q", &item.path])
+            let ok = git::command(parent)
+                .args(["--no-optional-locks", "check-ignore", "-q", &item.path])
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false);
@@ -691,6 +699,7 @@ pub const GONE: &str = "already gone: something else removed it after poo checke
 
 /// The Trash for `p`: ~/.Trash on the home volume, the volume's own .Trashes/<uid> elsewhere
 /// (a rename cannot cross volumes).
+#[cfg(unix)]
 fn trash_dir_for(p: &Path) -> PathBuf {
     use std::os::unix::fs::MetadataExt;
     let dev = |x: &Path| std::fs::symlink_metadata(x).ok().map(|m| m.dev());
@@ -708,6 +717,12 @@ fn trash_dir_for(p: &Path) -> PathBuf {
     root.join(".Trashes").join(unsafe { libc::getuid() }.to_string())
 }
 
+#[cfg(windows)]
+pub(crate) fn trash_path(_: &Path) -> Result<(), String> {
+    Err(NOT_ON_WINDOWS.into())
+}
+
+#[cfg(unix)]
 pub(crate) fn trash_path(p: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(GONE.into()),
@@ -743,7 +758,13 @@ fn registered_worktree(repo: &str, wt: &Path) -> Option<String> {
 }
 
 fn git_out(dir: &str, args: &[impl AsRef<OsStr>]) -> Result<String, String> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().map_err(|e| e.to_string())?;
+    let mut c = git::command(Path::new(dir));
+    c.args(args);
+    run_git(c)
+}
+
+fn run_git(mut c: std::process::Command) -> Result<String, String> {
+    let out = c.output().map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -818,6 +839,15 @@ fn unreachable_head(item: &Item) -> Result<Option<String>, String> {
     Ok((!git::reachable(Path::new(repo), &head)).then_some(head))
 }
 
+/// A bisect, rebase, am, merge, cherry-pick or revert paused in the worktree lives in its own
+/// git folder, which removal deletes: asked now, since one can start after the scan.
+fn operation_check(wt: &Path, mode: RiskLevel) -> Result<(), String> {
+    match git::check_no_operation(wt) {
+        Err(e) if mode < RiskLevel::Danger => Err(format!("{} (needs --dangerously-include-protected, which loses it)", e)),
+        _ => Ok(()),
+    }
+}
+
 /// What a worktree holds now that removing it would lose for good, whatever the report said:
 /// checkouts inside it (a clone in vendor/, an agent's worktree, a submodule) go with it, and
 /// poo cannot stash or rescue their work. Refused below danger mode; warnings in it.
@@ -827,6 +857,7 @@ fn worktree_admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &
     // In use since the scan: an agent, editor or shell opened in it, or a commit, checkout
     // or rebase in the last scan.hot_minutes. Same level as the scan's risks.
     let wt = Path::new(&item.path);
+    operation_check(wt, mode)?;
     let present = procs::presence_inside(procs_list, wt);
     if !present.is_empty() {
         let e = format!("{} is open here; cleaning costs it a rebuild", present.join(", "));
@@ -909,8 +940,8 @@ fn worktree_admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &
 fn remove_worktree(item: &Item, cat: &Catalog, opts: &CleanOptions, notes: &mut Vec<String>) -> Result<bool, String> {
     let mut made: Option<(String, String)> = None;
     let res = remove_worktree_steps(item, cat, opts, notes, &mut made);
-    // Kept: the files are still in the worktree, so a copy would only crowd the budget (and
-    // a retry makes another).
+    // Refused before git ran: the files are still in the worktree, so a copy would only crowd
+    // the budget (and a retry makes another). A failed `git worktree remove` keeps it (above).
     if let (Err(_), Some((id, note))) = (&res, made) {
         let _ = crate::backup::prune(&[id], None, true, false);
         notes.retain(|n| *n != note);
@@ -939,6 +970,11 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     } else {
         label
     };
+    // Every backup this removal makes shares one time and the commit and branch the worktree
+    // had, so `poo backups recover` can put it back in one step.
+    let at = now();
+    let head = git_out(&item.path, &["rev-parse", "--verify", "-q", "HEAD"]).ok().filter(|h| !h.is_empty());
+    let branch = git_out(&item.path, &["symbolic-ref", "-q", "HEAD"]).ok().and_then(|r| r.strip_prefix("refs/heads/").map(String::from));
     // What git ignores here, read once: the backup takes its small files and the data no
     // rule explains, step 4 its folders.
     let ignored = git::ignored_listing(wt);
@@ -995,7 +1031,7 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
             let copied = files.len() as u64;
             let b = crate::backup::record(crate::backup::Backup {
                 id: String::new(),
-                at: now(),
+                at,
                 kind: "files".into(),
                 label: label.clone(),
                 source: item.path.clone(),
@@ -1006,6 +1042,9 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
                 files: copied,
                 bytes: total,
                 exists: true,
+                head: head.clone(),
+                branch: branch.clone(),
+                stash_oid: None,
             })
             .map_err(|e| format!("could not record worktree backup: {}", e))?;
             let mut what = vec![];
@@ -1024,40 +1063,62 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     // 2. Re-check uncommitted work now. Build output poo knows about does not count.
     let artifacts = worktree_artifacts(item);
     let dirty = git::dirty_state(wt, &artifacts).ok_or("could not read git status")?;
+    // Files git hides from status and stash get their flags cleared until the worktree is
+    // gone; dropping this on any way out below sets them back.
+    let mut unhidden: Option<git::Unhidden> = None;
     if dirty.is_dirty() {
         if mode < RiskLevel::Force {
             return Err(format!("has uncommitted work ({}); needs --include-in-use, which stashes it first", dirty.summary()));
         }
         if cfgb.stash_dirty {
+            let dirty = if dirty.hidden.is_empty() {
+                dirty
+            } else {
+                unhidden = Some(git::unhide(wt, &dirty.hidden)?);
+                git::dirty_state(wt, &artifacts).ok_or("could not read git status")?
+            };
             // Stash only the real work, never untracked build output, into the stash every
-            // checkout of the repo shares.
-            let msg = format!("poo: {} {}", label, iso8601(now()));
-            let mut args: Vec<OsString> = vec![
-                "--literal-pathspecs".into(), "stash".into(), "push".into(), "--include-untracked".into(),
-                "-m".into(), msg.clone().into(), "--".into(),
-            ];
-            args.extend(dirty.modified.iter().cloned());
-            args.extend(dirty.untracked.iter().cloned());
-            git_out(&item.path, &args)?;
-            let again = git::dirty_state(wt, &artifacts).ok_or("could not read git status after stashing")?;
-            if again.is_dirty() {
-                return Err(format!("stashed, but work remains ({}); left the worktree in place", again.summary()));
+            // checkout of the repo shares. Without a path `stash push` would take everything.
+            if !dirty.has_stashable() {
+                if dirty.is_dirty() {
+                    return Err(format!("could not make git see its hidden edits ({}); left the worktree in place", dirty.summary()));
+                }
+                // The flagged files matched what git has after all: nothing to keep.
+            } else {
+                let msg = format!("poo: {} {}", label, iso8601(now()));
+                let mut args: Vec<OsString> = vec![
+                    "--literal-pathspecs".into(), "stash".into(), "push".into(), "--include-untracked".into(),
+                    "-m".into(), msg.clone().into(), "--".into(),
+                ];
+                args.extend(dirty.modified.iter().cloned());
+                args.extend(dirty.untracked.iter().cloned());
+                // stash rereads files through their clean filters: none the repository defines itself.
+                let mut stash = git::command_without_drivers(wt).ok_or("could not read the repository's git config")?;
+                stash.args(&args);
+                run_git(stash)?;
+                let again = git::dirty_state(wt, &artifacts).ok_or("could not read git status after stashing")?;
+                if again.is_dirty() {
+                    return Err(format!("stashed, but work remains ({}); left the worktree in place", again.summary()));
+                }
+                let b = crate::backup::record(crate::backup::Backup {
+                    id: String::new(),
+                    at,
+                    kind: "stash".into(),
+                    label: label.clone(),
+                    source: item.path.clone(),
+                    item: Some(item.id.clone()),
+                    path: None,
+                    repo: Some(repo.clone()),
+                    r#ref: Some(msg.clone()),
+                    files: (dirty.modified.len() + dirty.untracked.len()) as u64,
+                    bytes: 0,
+                    exists: true,
+                    head: head.clone(),
+                    branch: branch.clone(),
+                    stash_oid: crate::backup::stash_oid(&repo, &msg),
+                }).map_err(|e| format!("could not record worktree stash: {}", e))?;
+                notes.push(format!("stashed uncommitted work as \"{}\" in {} (backup {})", msg, tilde(Path::new(&repo)), b.id));
             }
-            let b = crate::backup::record(crate::backup::Backup {
-                id: String::new(),
-                at: now(),
-                kind: "stash".into(),
-                label: label.clone(),
-                source: item.path.clone(),
-                item: Some(item.id.clone()),
-                path: None,
-                repo: Some(repo.clone()),
-                r#ref: Some(msg.clone()),
-                files: (dirty.modified.len() + dirty.untracked.len()) as u64,
-                bytes: 0,
-                exists: true,
-            }).map_err(|e| format!("could not record worktree stash: {}", e))?;
-            notes.push(format!("stashed uncommitted work as \"{}\" in {} (backup {})", msg, tilde(Path::new(&repo)), b.id));
         } else if mode < RiskLevel::Danger {
             return Err("has uncommitted work and backup.stash_dirty is off; needs --dangerously-include-protected, which discards it".into());
         } else {
@@ -1066,31 +1127,35 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     }
     // 3. Detached commits on no branch get a rescue branch. Asked now, not from the report:
     // commits made after the scan count too.
-    if let Some(head) = unreachable_head(item)? {
+    if let Some(detached) = unreachable_head(item)? {
         if cfgb.rescue_branches {
-            let branch = format!("poo/{}-{}", label, now());
-            git_out(&repo, &["branch", &branch, &head])?;
+            let rescue = format!("poo/{}-{}", label, now());
+            git_out(&repo, &["branch", &rescue, &detached])?;
             let b = crate::backup::record(crate::backup::Backup {
                 id: String::new(),
-                at: now(),
+                at,
                 kind: "branch".into(),
                 label: label.clone(),
                 source: item.path.clone(),
                 item: Some(item.id.clone()),
                 path: None,
                 repo: Some(repo.clone()),
-                r#ref: Some(branch.clone()),
+                r#ref: Some(rescue.clone()),
                 files: 0,
                 bytes: 0,
                 exists: true,
+                // Asked again just now: the freshest answer, which recover goes by.
+                head: Some(detached.clone()),
+                branch: None,
+                stash_oid: None,
             }).map_err(|e| format!("could not record worktree rescue branch: {}", e))?;
-            notes.push(format!("kept detached commits on branch {} (backup {})", branch, b.id));
+            notes.push(format!("kept detached commits on branch {} (backup {})", rescue, b.id));
         } else if mode < RiskLevel::Danger {
             return Err("detached commits on no branch, and backup.rescue_branches is off; needs --dangerously-include-protected, which loses them".into());
         } else {
             notes.push(format!(
                 "detached commits at {} are lost because backup.rescue_branches is off (dangling until git gc)",
-                &head[..head.len().min(12)]
+                &detached[..detached.len().min(12)]
             ));
         }
     }
@@ -1102,13 +1167,26 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
     let staged = stage_ignored(wt, ignored.as_deref());
     // 5. Remove. What is left is committed, stashed, ignored or known build output, so
     // --force only skips git's refusal over untracked build folders.
-    if let Err(e) = git_out(&repo, &["worktree", "remove", "--force", &registered]) {
+    // A bisect, rebase or merge paused since the clean began: nothing was removed yet.
+    if let Err(e) = operation_check(wt, mode) {
         return match staged.map(|s| s.undo()) {
             Some(Err(stuck)) => Err(format!("{}; {}", e, stuck)),
             _ => Err(e),
         };
     }
+    if let Err(e) = git_out(&repo, &["worktree", "remove", "--force", &registered]) {
+        // git keeps deleting after an entry it cannot remove, and forgets the worktree: the
+        // files the backup holds may be gone from it now, so the backup stays.
+        let kept = made.take().map(|(id, _)| format!("; its ignored files stay in backup {}", id)).unwrap_or_default();
+        return match staged.map(|s| s.undo()) {
+            Some(Err(stuck)) => Err(format!("{}; {}{}", e, stuck, kept)),
+            _ => Err(format!("{}{}", e, kept)),
+        };
+    }
     notes.extend(erased);
+    if let Some(u) = unhidden.take() {
+        u.keep(); // its index went with the worktree
+    }
     let Some(staged) = staged else { return Ok(false) };
     match staged.commit(None) {
         Ok(grave) => {
@@ -1130,7 +1208,7 @@ fn remove_worktree_steps(item: &Item, cat: &Catalog, opts: &CleanOptions, notes:
 /// worktree leaves git only the checked-in files. Only real folders inside the worktree (no
 /// symlink on the way, same volume) move; a folder that cannot move stays for git to delete.
 fn stage_ignored(wt: &Path, listing: Option<&[u8]>) -> Option<crate::delete::Staging> {
-    let dev = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m));
+    let dev = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| crate::fsutil::dev(&m));
     let wt_dev = dev(wt)?;
     let dirs: Vec<PathBuf> = git::ignored_dirs_in(wt, listing?)
         .into_iter()
@@ -1196,6 +1274,11 @@ fn perform(item: &Item, cat: &Catalog, opts: &CleanOptions, notes: &mut Vec<Stri
             } else {
                 command_argv(item).ok_or("no command")?
             };
+            // A program inside the item ({path}/bin/clean) is that one or none: never another
+            // tool of the same name found elsewhere.
+            if item.action.command.as_ref().and_then(|c| c.first()).is_some_and(|p| p.contains('{')) && !Path::new(&argv[0]).is_file() {
+                return Err(format!("`{}` is not in this item any more, so there is nothing to run", shown(&argv[..1])));
+            }
             let probe = crate::util::run_probe(&argv, None, timeout);
             // A simulator runtime removed outside poo (Xcode, another clean) since the scan.
             if !matches!(probe, crate::util::Probe::Yes) {
@@ -1263,13 +1346,7 @@ pub fn command_argv(item: &Item) -> Option<Vec<String>> {
 
 /// A command for messages: the tool's name, not its full path.
 fn shown(argv: &[String]) -> String {
-    let mut v = argv.to_vec();
-    if let Some(first) = v.first_mut() {
-        if let Some(n) = Path::new(first.as_str()).file_name() {
-            *first = n.to_string_lossy().to_string();
-        }
-    }
-    v.join(" ")
+    crate::util::shown_command(argv)
 }
 
 /// What an item's `measure` hint says to look at: its folder's size, or free disk space.
@@ -1333,6 +1410,10 @@ pub fn admit_static(item: &Item, cat: &Catalog, mode: RiskLevel, max_tier: Optio
         // purpose (--max-tier, an agent's autonomy tier, a schedule's cap) and holds in every mode.
         let lifts = limit.rank() >= Tier::Warm.rank();
         if item.tier.rank() > limit.rank() && (mode == RiskLevel::Standard || !lifts) {
+            // One that only the dangerous mode cleans says so now, not one flag at a time.
+            if let Some(r) = item.risks.iter().filter(|r| lifts && r.level > RiskLevel::Force).max_by_key(|r| r.level) {
+                return Err(format!("{} (needs {})", r.message, r.level.flag()));
+            }
             let what = match item.tier {
                 Tier::Hot if lifts => "in use right now".to_string(),
                 Tier::Review if lifts => "marked check first".to_string(),
@@ -1416,9 +1497,24 @@ pub fn admit(item: &Item, cat: &Catalog, opts: &CleanOptions, procs_list: &[Proc
         }
         warnings.push(format!("app-running: {}", e));
     }
+    // A program started from inside it since the scan.
+    if !item.path.contains("://") {
+        if let Some(p) = crate::procs::running_from(procs_list, Path::new(&item.path)) {
+            let e = format!("{} (pid {}) runs a program from here; deleting it breaks that process", p.name, p.pid);
+            if opts.mode < RiskLevel::Danger {
+                return Err(format!("{} (needs --dangerously-include-protected)", e));
+            }
+            warnings.push(format!("app-running: {}", e));
+        }
+    }
+    if let Some(rule) = cat.rule(&item.rule) {
+        warnings.extend(crate::credentials::admit(item, rule, opts)?);
+    }
     if item.action.kind == ActionKind::WorktreeRemove {
         warnings.extend(worktree_admit(item, cat, opts, procs_list)?);
     }
+    // Used since the scan measured it: the report may be minutes old. Last, as it walks it.
+    warnings.extend(crate::recent::admit(item, cat.rule(&item.rule), opts)?);
     Ok(warnings)
 }
 
@@ -1448,6 +1544,24 @@ pub fn clean(items: &[Item], cat: &Catalog, opts: &CleanOptions) -> CleanResult 
 }
 
 pub fn clean_with(items: &[Item], cat: &Catalog, opts: &CleanOptions, progress: Option<&dyn Fn(&CleanProgress)>) -> CleanResult {
+    // Windows: every item is refused before anything runs (no staging recovery, no backup,
+    // no command). The floor refuses there too, for callers that skip this function.
+    if cfg!(windows) {
+        let results: Vec<ItemResult> = items
+            .iter()
+            .map(|i| ItemResult {
+                id: i.id.clone(),
+                path: i.path.clone(),
+                name: i.name.clone(),
+                status: "skipped".into(),
+                bytes: i.total_bytes,
+                reason: Some(NOT_ON_WINDOWS.into()),
+                warnings: vec![],
+                notes: vec![],
+            })
+            .collect();
+        return CleanResult { cancelled: false, skipped: results.len(), results, ..not_started(opts) };
+    }
     let forced;
     let opts = if read_only() && !opts.dry_run {
         forced = CleanOptions { dry_run: true, ..opts.clone() };

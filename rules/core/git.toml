@@ -33,6 +33,22 @@ stacks = ["git"]
 description = "Large folders git ignores that no rule recognizes; never cleaned automatically."
 recommend = "Look at what produces them and add a rule in a mod (`poo mods new`) so poo can tier them."
 
+[[rule]]
+id = "git.pack-garbage"
+name = "Abandoned git pack files"
+bucket = "elsewhere"
+group = "Git"
+kind = "provider"
+provider = "git-pack-garbage"
+cost = "rebuild"
+rebuild = "Nothing to rebuild: Git never reads these files."
+tier = "review"
+report_only = true
+tags = ["git", "pack"]
+stacks = ["git"]
+description = "Files in objects/pack that Git reports as garbage, sometimes left by an interrupted fetch or repack."
+recommend = "`git gc` removes leftover tmp_ pack files once they are older than gc.pruneExpire (two weeks by default). Once no fetch, gc or repack runs in that repository, the files `git count-objects -v` lists as garbage can be deleted by hand."
+
 # ---------------------------------------------------------------------------
 # GitHub CLI and git clients
 # ---------------------------------------------------------------------------

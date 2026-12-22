@@ -57,9 +57,8 @@ fn diff(dir: &Path, dev: u64) -> u64 {
 }
 
 fn main() {
-    use std::os::unix::fs::MetadataExt;
     for root in std::env::args().skip(1).map(PathBuf::from) {
-        let dev = std::fs::symlink_metadata(&root).unwrap().dev();
+        let dev = poo::fsutil::dev(&std::fs::symlink_metadata(&root).unwrap());
         println!("{}", root.display());
         walk(&root, dev, &poo::bulk::read_entries_bulk_exact); // warm
         for _ in 0..2 {

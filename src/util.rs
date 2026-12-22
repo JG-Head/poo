@@ -8,9 +8,26 @@ pub fn plural(n: u64, one: &str) -> String {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
+    let var = std::env::var_os("HOME");
+    // Windows sets USERPROFILE; HOME only when a test or Git Bash sets it.
+    #[cfg(windows)]
+    let var = var.or_else(|| std::env::var_os("USERPROFILE"));
+    var.map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// `std::fs::canonicalize`, but on Windows without the `\\?\` prefix on a drive path
+/// (`C:\Users\me`, not `\\?\C:\Users\me`), so roots, report paths and the home folder
+/// compare and read the same.
+pub fn canonicalize(p: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let c = std::fs::canonicalize(p)?;
+    #[cfg(windows)]
+    if let Some(rest) = c.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        if rest.as_bytes().get(1) == Some(&b':') {
+            return Ok(PathBuf::from(rest));
+        }
+    }
+    Ok(c)
 }
 
 /// Folders only Full Disk Access can list, in the order they are tried. macOS 27 no longer
@@ -259,31 +276,104 @@ pub fn run_capture(cmd: &[&str], timeout_secs: u64) -> Option<String> {
     run_capture_bytes(cmd, timeout_secs).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
+/// Background scans running now: while there is one, what poo starts runs at background
+/// priority too.
+static BACKGROUND_SCANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held while a scan runs at background priority; the commands started meanwhile (git, gh,
+/// the providers' tools) run there too. Dropped, even by a panic, it stops.
+pub struct BackgroundChildren(());
+
+impl BackgroundChildren {
+    pub fn start() -> Self {
+        BACKGROUND_SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        BackgroundChildren(())
+    }
+}
+
+impl Drop for BackgroundChildren {
+    fn drop(&mut self) {
+        BACKGROUND_SCANS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Puts the calling thread at background priority: lowest CPU priority, the efficiency cores,
+/// throttled disk and network I/O (`PRIO_DARWIN_BG`). Only that thread: the interface and the
+/// rest of the process keep their priority. Does nothing off macOS.
+pub fn lower_thread_priority() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: setpriority takes plain integers; `who` 0 is the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
+    }
+}
+
+/// Puts a child that just started at background priority while a background scan runs. Set
+/// after the spawn, from here: a `pre_exec` hook would make every start a fork instead of a
+/// posix_spawn. A child does not take it from the thread that started it, but what the child
+/// starts afterwards does take it from the child.
+fn background_child(pid: u32) {
+    if BACKGROUND_SCANS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: setpriority takes plain integers; a child that already exited is just an error.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_PROCESS, pid as libc::id_t, libc::PRIO_DARWIN_BG);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = pid;
+}
+
 pub(crate) fn run_capture_bytes(cmd: &[&str], timeout_secs: u64) -> Option<Vec<u8>> {
+    let mut command = std::process::Command::new(cmd.first()?);
+    command.args(&cmd[1..]).env("PATH", tool_path(cmd.first()?));
+    match run_command(command, timeout_secs)? {
+        (status, out) if status.success() => Some(out),
+        _ => None,
+    }
+}
+
+/// Runs a prepared command with a timeout: its exit status and stdout, whatever the status.
+/// None when it could not start, timed out or its output could not be read.
+pub(crate) fn run_command(command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    run_reading(command, timeout_secs, false).map(|(status, out, _)| (status, out))
+}
+
+/// `run_command`, with what the command wrote to stderr as well.
+pub(crate) fn run_command_with_stderr(command: std::process::Command, timeout_secs: u64) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    run_reading(command, timeout_secs, true)
+}
+
+fn run_reading(mut command: std::process::Command, timeout_secs: u64, stderr: bool) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
     use std::io::Read;
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(if stderr { Stdio::piped() } else { Stdio::null() });
     // Its own process group, so a timeout also stops what it started.
-    let mut child = Command::new(cmd.first()?)
-        .args(&cmd[1..])
-        .env("PATH", tool_path(cmd.first()?))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = tx.send(stdout.read_to_end(&mut buf).ok().map(|_| buf));
-    });
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().ok()?;
+    background_child(child.id());
+    // Each pipe is read on its own thread, so a full one never blocks the child.
+    fn read(mut r: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<Vec<u8>>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = tx.send(r.read_to_end(&mut buf).ok().map(|_| buf));
+        });
+        rx
+    }
+    let out_rx = read(child.stdout.take()?);
+    let err_rx = child.stderr.take().map(read);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     match wait_until(&mut child, deadline) {
         Waited::Exited(status) => {
-            let out = finish_reading(&child, &rx, deadline);
-            if status.success() { out } else { None }
+            let out = finish_reading(&child, &out_rx, deadline)?;
+            let err = match err_rx {
+                Some(rx) => finish_reading(&child, &rx, deadline)?,
+                None => vec![],
+            };
+            Some((status, out, err))
         }
         Waited::TimedOut | Waited::Failed(_) => None,
     }
@@ -301,6 +391,7 @@ enum Waited {
 /// A helper thread blocks in waitid(WNOWAIT), which sees the exit without reaping: the pid
 /// stays the child's until `child.wait()` here, so killing its group on a timeout can never
 /// hit a process that reused the number.
+#[cfg(unix)]
 fn wait_until(child: &mut std::process::Child, deadline: std::time::Instant) -> Waited {
     let pid = child.id();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -352,9 +443,32 @@ fn wait_until(child: &mut std::process::Child, deadline: std::time::Instant) -> 
     }
 }
 
-/// Kills a child spawned with `process_group(0)` and everything left in its group.
+/// Windows: no waitid, so it watches with try_wait until `deadline`.
+#[cfg(windows)]
+fn wait_until(child: &mut std::process::Child, deadline: std::time::Instant) -> Waited {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Waited::Exited(status),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Ok(None) => {
+                stop_group(child);
+                return Waited::TimedOut;
+            }
+            Err(e) => {
+                stop_group(child);
+                return Waited::Failed(e.to_string());
+            }
+        }
+    }
+}
+
+/// Kills a child spawned with `process_group(0)` and everything left in its group. On
+/// Windows only the child itself: what it started may outlive it.
 fn stop_group(child: &mut std::process::Child) {
-    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL)
+    };
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -370,8 +484,66 @@ where
     if let Ok(v) = rx.recv_timeout(left) {
         return v;
     }
-    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL)
+    };
+    #[cfg(windows)]
+    let _ = child;
     rx.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or_default()
+}
+
+/// The local calendar time of unix time `t` (`localtime_r`).
+pub fn local_tm(t: i64) -> libc::tm {
+    #[cfg(unix)]
+    {
+        let t = t as libc::time_t;
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        unsafe { libc::localtime_r(&t, &mut tm) };
+        tm
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::localtime(t)
+    }
+}
+
+/// Unix time of a local calendar time, normalizing out-of-range fields (`mktime`).
+pub fn mktime(tm: &mut libc::tm) -> i64 {
+    #[cfg(unix)]
+    {
+        unsafe { libc::mktime(tm) as i64 }
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::mktime(tm)
+    }
+}
+
+/// Whether process `pid` exists (`kill(pid, 0)` succeeds).
+pub fn pid_running(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::pid_alive(pid)
+    }
+}
+
+/// Takes an exclusive lock on `f` without waiting: false when another holds it. The lock goes
+/// with the file handle (`flock` on Unix, `LockFileEx` on Windows).
+pub fn try_lock(f: &std::fs::File) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        f.try_lock().is_ok()
+    }
 }
 
 /// The answer of a probe or guard command. Anything but a clean yes means skip.
@@ -388,26 +560,35 @@ pub enum Probe {
 /// Runs a probe with a timeout, optionally feeding stdin. Never through a shell.
 pub fn run_probe(argv: &[String], stdin: Option<&[u8]>, timeout_secs: u64) -> Probe {
     use std::io::{Read, Write};
-    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     let Some(bin) = argv.first() else { return Probe::Unknown("empty command".into()) };
     // The same tool, wherever poo was started from: a full PATH, and the home folder as the
     // working folder (the app and launchd start in /, where pnpm looks for a store on the
     // read-only system volume).
-    let program = which(bin).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
-    let spawned = Command::new(&program)
+    let name = Path::new(bin).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
+    // The scan keeps the full path; a tool that moved since (nvm or fnm switched versions)
+    // is looked up again by name.
+    let moved = Path::new(bin).is_absolute() && !Path::new(bin).is_file();
+    let found = which(bin).or_else(|| moved.then(|| which(&name)).flatten());
+    if moved && found.is_none() {
+        return Probe::Unknown(format!("`{}` is no longer where the scan found it, and is not installed elsewhere; scan again", name));
+    }
+    let program = found.map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| bin.clone());
+    let mut command = Command::new(&program);
+    command
         .args(&argv[1..])
         .env("PATH", tool_path(&program))
         .current_dir(home())
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn();
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let spawned = command.spawn();
     let mut child = match spawned {
         Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Probe::Unknown(format!("`{}` is not installed", bin)),
-        Err(e) => return Probe::Unknown(format!("`{}` did not start: {}", bin, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Probe::Unknown(format!("`{}` is not installed", name)),
+        Err(e) => return Probe::Unknown(format!("`{}` did not start: {}", name, e)),
     };
     if let (Some(data), Some(mut s)) = (stdin, child.stdin.take()) {
         let data = data.to_vec();
@@ -441,7 +622,7 @@ pub fn run_probe(argv: &[String], stdin: Option<&[u8]>, timeout_secs: u64) -> Pr
             let line = last(&err).or_else(|| last(&out)).unwrap_or_default().chars().take(300).collect::<String>();
             if status.success() { Probe::Yes } else { Probe::No(line) }
         }
-        Waited::TimedOut => Probe::Unknown(format!("`{}` did not answer within {}s", argv.join(" "), timeout_secs.max(1))),
+        Waited::TimedOut => Probe::Unknown(format!("`{}` did not answer within {}s", shown_command(argv), timeout_secs.max(1))),
         Waited::Failed(e) => Probe::Unknown(e),
     }
 }
@@ -453,11 +634,13 @@ pub fn tool_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = [
         ".cargo/bin", ".local/bin", ".bun/bin", ".volta/bin", ".deno/bin", "go/bin", "Library/pnpm",
         ".local/share/pnpm", ".local/share/mise/shims", ".asdf/shims", ".pyenv/shims", ".rbenv/shims",
-        ".nix-profile/bin", ".orbstack/bin", ".docker/bin",
+        ".nix-profile/bin", ".orbstack/bin", ".docker/bin", ".ghcup/bin", ".juliaup/bin", ".nodenv/shims",
+        ".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin",
     ]
     .iter()
     .map(|d| h.join(d))
     .collect();
+    v.extend(nvm_default_bin(&h));
     v.extend(
         ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/nix/var/nix/profiles/default/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             .iter()
@@ -466,13 +649,49 @@ pub fn tool_dirs() -> Vec<PathBuf> {
     v
 }
 
+/// The `bin` folder of nvm's default node: the version `~/.nvm/alias/default` names when it
+/// is installed as such, else the newest installed one. nvm adds it to PATH only in a shell.
+fn nvm_default_bin(home: &Path) -> Option<PathBuf> {
+    let versions = home.join(".nvm/versions/node");
+    let named = std::fs::read_to_string(home.join(".nvm/alias/default")).ok().map(|s| s.trim().to_string());
+    let key = |n: &str| n.trim_start_matches('v').split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let installed: Vec<String> = std::fs::read_dir(&versions)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| versions.join(n).join("bin/node").is_file())
+        .collect();
+    // "18.20.0", "v18.20.0" or "20" (the newest 20.x); anything else (lts/*, node) or nothing
+    // installed that matches: the newest version.
+    let want = named.map(|n| n.trim_start_matches('v').to_string()).filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let matching = |n: &&String| want.as_ref().is_none_or(|w| {
+        let v = n.trim_start_matches('v');
+        v == w || v.starts_with(&format!("{}.", w))
+    });
+    let pick = installed.iter().filter(matching).max_by_key(|n| key(n)).or_else(|| installed.iter().max_by_key(|n| key(n)))?;
+    Some(versions.join(pick).join("bin"))
+}
+
+/// A command for messages: the tool's name, not the full path the scan found it at.
+pub fn shown_command(argv: &[String]) -> String {
+    let mut v = argv.to_vec();
+    if let Some(first) = v.first_mut() {
+        if let Some(n) = Path::new(first.as_str()).file_name() {
+            *first = n.to_string_lossy().to_string();
+        }
+    }
+    v.join(" ")
+}
+
 pub fn which(bin: &str) -> Option<PathBuf> {
-    if bin.contains('/') {
+    if bin.contains('/') || (cfg!(windows) && bin.contains('\\')) {
         let p = PathBuf::from(bin);
         return p.is_file().then_some(p);
     }
+    // Windows finds `git` as git.exe (or a .cmd shim, as npm installs them).
+    let names: Vec<String> = if cfg!(windows) { ["", ".exe", ".cmd"].iter().map(|e| format!("{}{}", bin, e)).collect() } else { vec![bin.to_string()] };
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).chain(tool_dirs()).map(|d| d.join(bin)).find(|p| p.is_file())
+    std::env::split_paths(&path).chain(tool_dirs()).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
 /// PATH for a tool poo runs: the tool's own folder first (a `#!/usr/bin/env node` script
@@ -482,11 +701,31 @@ pub fn tool_path(program: &str) -> std::ffi::OsString {
     if let Some(dir) = Path::new(program).parent().filter(|d| d.is_absolute()) {
         dirs.push(dir.to_path_buf());
     }
+    // A tool linked from elsewhere into a node install (<prefix>/lib/node_modules/...) runs
+    // with that install's node, as it does in the shell that installed it.
+    // Only a full path: a bare name would resolve against the folder poo was started in,
+    // where anyone could place a link.
+    if let Some(real) = Some(Path::new(program)).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()) {
+        let real = real.to_string_lossy().to_string();
+        if let Some((prefix, _)) = real.split_once("/lib/node_modules/") {
+            dirs.push(PathBuf::from(prefix).join("bin"));
+        }
+    }
     dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     dirs.extend(tool_dirs());
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| !d.as_os_str().is_empty() && seen.insert(d.clone()));
     std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// A command for a tool found the way `which` finds it, run with `tool_path`: the app and
+/// launchd start poo with only the system folders on PATH, so a bare name would not start a
+/// tool that lives in ~/.local/bin or Homebrew. None when the tool is not installed.
+pub fn tool_command(bin: &str) -> Option<std::process::Command> {
+    let program = which(bin)?;
+    let mut cmd = std::process::Command::new(&program);
+    cmd.env("PATH", tool_path(&program.to_string_lossy()));
+    Some(cmd)
 }
 
 #[cfg(test)]
@@ -512,6 +751,7 @@ mod tests {
     /// A grandchild that keeps stdout open must not hang the caller past its timeout,
     /// and what the command printed before exiting is kept.
     #[test]
+    #[cfg_attr(windows, ignore = "runs /bin/sh")]
     fn capture_does_not_wait_for_a_grandchild_holding_stdout() {
         let t0 = std::time::Instant::now();
         let out = run_capture(&["/bin/sh", "-c", "echo hi; sleep 30 &"], 1);
@@ -525,6 +765,7 @@ mod tests {
 
     /// A timeout kills the whole group, not only the direct child.
     #[test]
+    #[cfg_attr(windows, ignore = "runs /usr/bin/true and /bin/echo")]
     fn quick_commands_return_without_waiting_for_a_poll() {
         // A 20 ms poll made 50 runs of `true` take at least a second.
         let t = std::time::Instant::now();
@@ -540,6 +781,7 @@ mod tests {
     /// script finds the interpreter installed beside it, in the home folder (Sentry POO-10,
     /// POO-6: `env: node: No such file`, pnpm picking a store on the read-only /).
     #[test]
+    #[cfg(unix)] // runs /bin/sh scripts
     fn tools_run_with_their_folder_on_path_and_home_as_cwd() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("poo-util-env-{}", std::process::id()));
@@ -560,6 +802,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // runs /bin/sh; Windows stops only the child itself
     fn timeout_kills_grandchildren() {
         let dir = std::env::temp_dir().join(format!("poo-util-pg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

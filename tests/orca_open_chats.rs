@@ -67,7 +67,7 @@ impl Sandbox {
     }
     fn scan(&self) -> Report {
         let roots = Some(vec![self.dev.clone()]);
-        scan::scan(&self.cfg, &self.cat, &ScanOptions { roots, no_providers: true, roots_only: true, full: true, on_progress: None })
+        scan::scan(&self.cfg, &self.cat, &ScanOptions { roots, no_providers: true, roots_only: true, full: true, ..Default::default() })
     }
     fn clean(&self, i: &Item, mode: RiskLevel, dry_run: bool) -> CleanResult {
         clean::clean(&[i.clone()], &self.cat, &CleanOptions { dry_run, mode, ..Default::default() })

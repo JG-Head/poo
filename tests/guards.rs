@@ -16,6 +16,7 @@ fn item(path: &str, kind: ActionKind) -> Item {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "cleaning is not supported on Windows yet")]
 fn env_guards_only_add_safety() {
     let base = std::env::temp_dir().join(format!("poo-guards-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);

@@ -5,7 +5,8 @@
 use poo::model::RuleKind;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 struct Env {
     dir: PathBuf,
@@ -48,9 +49,15 @@ impl Env {
     }
 
     fn poo_with(&self, args: &[&str], envs: &[(&str, String)]) -> (serde_json::Value, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_poo"))
-            .args(args)
-            .envs(envs.iter().map(|(k, v)| (k, v)))
+        let mut cmd = self.command(args);
+        let out = cmd.envs(envs.iter().map(|(k, v)| (k, v))).output().unwrap();
+        Env::parse(args, out)
+    }
+
+    /// `poo` with these arguments in this environment, not started yet.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_poo"));
+        cmd.args(args)
             .env("HOME", self.dir.join("home"))
             .env("TMPDIR", self.dir.join("tmp"))
             .env("POO_HOME", self.dir.join("poo"))
@@ -59,9 +66,11 @@ impl Env {
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("XDG_STATE_HOME")
             .env_remove("POO_CONFIG_DIR")
-            .env_remove("POO_STATE_DIR")
-            .output()
-            .unwrap();
+            .env_remove("POO_STATE_DIR");
+        cmd
+    }
+
+    fn parse(args: &[&str], out: std::process::Output) -> (serde_json::Value, String) {
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         assert!(out.status.success(), "poo {:?} failed: {}", args, stderr);
         (serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null), stderr)
@@ -289,11 +298,23 @@ fn concurrent_scans_take_turns() {
     let env = Env::new("turns");
     write_mb(&env.root().join("lib/target/debug/a.bin"), 2);
     std::fs::write(env.root().join("lib/Cargo.toml"), "[package]\n").unwrap();
-    // A slow provider keeps the first scan busy for a second.
+    // A provider holds the first scan, and with it the lock, until the second waits for it.
+    // A sleep in place of these conditions flaked: the first `poo` a test starts can take most
+    // of a second to reach `main`, so a scan started after it often got the lock first.
+    let started = env.dir.join("tmp/slow-started");
+    let go = env.dir.join("tmp/slow-go");
+    let script = format!(
+        "touch '{}'; i=0; while [ ! -e '{}' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; echo '{{\"items\":[]}}'",
+        started.display(),
+        go.display()
+    );
     std::fs::create_dir_all(env.dir.join("poo/config/mods")).unwrap();
     std::fs::write(
         env.dir.join("poo/config/mods/slow.toml"),
-        "[[rule]]\nid = \"slow.x\"\nname = \"Slow\"\nbucket = \"caches\"\nkind = \"provider\"\nprovider = \"exec\"\ncost = \"none\"\nparams.command = [\"/bin/sh\", \"-c\", \"sleep 1.5; echo '{\\\"items\\\":[]}'\"]\n",
+        format!(
+            "[[rule]]\nid = \"slow.x\"\nname = \"Slow\"\nbucket = \"caches\"\nkind = \"provider\"\nprovider = \"exec\"\ncost = \"none\"\nparams.command = {}\n",
+            serde_json::json!(["/bin/sh", "-c", script])
+        ),
     )
     .unwrap();
     let dir = env.dir.clone();
@@ -303,12 +324,36 @@ fn concurrent_scans_take_turns() {
         std::mem::forget(env);
         out
     });
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    let (second, stderr) = env.poo(&["scan", "--json"]);
+    wait_for("the first scan never ran its provider", || started.exists());
+    let args = ["scan", "--json"];
+    let second = env.command(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // The second scan opens the lock file only to wait for its turn.
+    let lock = env.dir.join("poo/state/scan.lock");
+    wait_for("the second scan never waited for the lock", || has_open(second.id(), &lock));
+    std::fs::write(&go, "").unwrap();
+    let (second, stderr) = Env::parse(&args, second.wait_with_output().unwrap());
     let (first, first_err) = first.join().unwrap();
     assert!(stderr.contains("waited for another scan") && stderr.contains("reused the report"), "{}\n---\n{}", stderr, first_err);
     assert!(!stderr.contains("path candidates"), "the second scan walked anyway: {}", stderr);
     assert_eq!(first["scanned_at"], second["scanned_at"]);
+}
+
+/// Polls `cond` until it holds; fails with `what` after 30 seconds.
+fn wait_for(what: &str, cond: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !cond() {
+        assert!(start.elapsed() < Duration::from_secs(30), "{}", what);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether process `pid` has `path` open.
+fn has_open(pid: u32, path: &Path) -> bool {
+    Command::new("/usr/sbin/lsof")
+        .args(["-a", "-t", "-p", &pid.to_string(), "--"])
+        .arg(path)
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
 
 /// Scans run from the app, a terminal and launchd differ in Full Disk Access. That flips the
@@ -371,4 +416,47 @@ fn a_child_that_stops_being_an_item_counts_in_its_parent_again() {
     assert!(was_incremental, "the second scan replays the journal");
     assert_eq!(inc, 5, "the parent counts the folder again");
     assert_eq!(mb(&env, true).0, 5, "full scans agree");
+}
+
+#[test]
+fn swiftpm_nested_output_updates() {
+    let env = Env::new("swiftpm-output");
+    let items = |full: bool| {
+        let args: &[&str] = if full { &["scan", "--full", "--json"] } else { &["scan", "--json"] };
+        let (_, stderr) = env.poo_with(args, &[("POO_ISOLATED", "1".into())]);
+        let incremental = stderr.contains("ms  replay") && !stderr.contains("full walk:");
+        let (v, _) = env.poo_with(&["ls", "-n", "0", "--json"], &[("POO_ISOLATED", "1".into())]);
+        let root = env.root().to_string_lossy().to_string();
+        let mut m = BTreeMap::new();
+        for i in v["items"].as_array().unwrap() {
+            if let Some(rel) = i["path"].as_str().unwrap().strip_prefix(&root) {
+                let kind = i["action"]["kind"].as_str().unwrap_or("");
+                m.insert(format!("{} {}", rel, kind), i["bytes"].as_u64().unwrap() / 1_000_000);
+            }
+        }
+        (m, incremental)
+    };
+    let package = env.root().join("Kit");
+    let build = package.join(".build");
+    std::fs::create_dir_all(&build).unwrap();
+    std::fs::write(package.join("Package.swift"), "// package").unwrap();
+    write_mb(&build.join("out/Products/debug"), 2);
+    std::fs::create_dir_all(build.join("arm64-apple-macosx/debug")).unwrap();
+    std::fs::write(build.join("arm64-apple-macosx/debug/tiny"), "x").unwrap();
+    std::fs::write(build.join("Cargo.toml"), "[package]\nname = 'fixture'\nversion = '0.1.0'\n").unwrap();
+    write_mb(&build.join("target/debug/blob"), 2);
+    items(true);
+    write_mb(&build.join("target/debug/blob"), 3);
+    settle();
+    let (_, used_index) = items(false);
+    assert!(used_index);
+    write_mb(&build.join("out/Products/debug"), 3);
+    settle();
+    let (incremental, used_index) = items(false);
+    assert!(used_index);
+    assert_eq!(incremental, items(true).0);
+    write_mb(&build.join("index-build/arm64-apple-macosx/bin"), 2);
+    settle();
+    let (incremental, _) = items(false);
+    assert_eq!(incremental, items(true).0);
 }

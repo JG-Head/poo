@@ -114,11 +114,15 @@ fn os_version() -> String {
 fn identity_words() -> &'static [String] {
     static W: OnceLock<Vec<String>> = OnceLock::new();
     W.get_or_init(|| {
+        #[cfg(unix)]
         use std::ffi::CStr;
         let mut w: Vec<String> = vec![];
         if let Some(u) = home().file_name() {
             w.push(u.to_string_lossy().to_string());
         }
+        #[cfg(windows)]
+        w.extend(["USERNAME", "COMPUTERNAME", "USERDOMAIN"].iter().filter_map(|k| std::env::var(k).ok()));
+        #[cfg(unix)]
         unsafe {
             let pw = libc::getpwuid(libc::getuid());
             if !pw.is_null() {
@@ -246,6 +250,7 @@ pub fn scrub_with(s: &str, names: &[String]) -> String {
         }
         s = out;
     }
+    s = scrub_erased_names(&s);
     // Words (runs between separators), then paths, which may run on past a space.
     let mut parts: Vec<(String, bool)> = vec![]; // (text, is_word)
     for c in s.chars() {
@@ -288,6 +293,36 @@ pub fn scrub_with(s: &str, names: &[String]) -> String {
 
 pub fn scrub(s: &str) -> String {
     scrub_with(s, &[])
+}
+
+/// Erase errors name the entry that failed by its bare name, with no slash to mark it as a
+/// path: "could not erase Report.pkg: Operation not permitted", "could not erase 3 entries
+/// (first: notes.md: Permission denied)". The name runs to the ": " before the OS error.
+fn scrub_erased_names(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    loop {
+        let next = ["could not erase ", "(first: "].iter().filter_map(|m| rest.find(m).map(|i| (i, m.len()))).min();
+        let Some((at, len)) = next else { break };
+        let start = at + len;
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        // "could not erase 3 entries (first: ...)" and names already scrubbed stay as they are.
+        let counted = rest.split(' ').next().is_some_and(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit()))
+            && rest.split(' ').nth(1).is_some_and(|w| w.starts_with("entr"));
+        if counted || rest.starts_with('<') {
+            continue;
+        }
+        // Only where the shape is known: the entry ends at the OS error or the bracket.
+        let Some(end) = rest.find(": ").or_else(|| rest.find(')')) else { continue };
+        if end > 0 {
+            let entry = &rest[..end];
+            out.push_str(if entry.contains(['/', '\\']) || entry.starts_with('~') { "<path>" } else { "<name>" });
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// What groups reports: the scrubbed text with numbers folded, so sizes, pids and counts
@@ -506,7 +541,6 @@ fn queued() -> Vec<PathBuf> {
 
 /// Starts a detached sender when reports are waiting. Returns at once.
 pub fn flush_in_background() {
-    use std::os::unix::process::CommandExt;
     if !enabled() || queued().is_empty() {
         return;
     }
@@ -516,12 +550,16 @@ pub fn flush_in_background() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
     unsafe {
+        use std::os::unix::process::CommandExt;
         cmd.pre_exec(|| {
             libc::setsid();
             Ok(())
         });
     }
+    #[cfg(windows)]
+    crate::windows::detach(&mut cmd);
     let _ = cmd.spawn();
 }
 
@@ -535,8 +573,7 @@ pub fn flush() -> usize {
     }
     let _ = std::fs::create_dir_all(dir());
     let Ok(lock) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir().join("send.lock")) else { return 0 };
-    use std::os::unix::io::AsRawFd;
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    if !crate::util::try_lock(&lock) {
         return 0;
     }
     let agent = ureq::Agent::config_builder()
@@ -631,6 +668,43 @@ mod tests {
         let s = scrub(&format!("could not erase {} now", dir.join("Client Work Q3").display()));
         assert_eq!(s, "could not erase <path> now");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn erase_errors_send_no_bare_file_names() {
+        // The shapes Sentry received from 0.1.26 (POO-5, POO-62, POO-63).
+        let cases = [
+            (
+                "erasing a graveyard entry failed: could not erase 2 entries (first: Microsoft_AutoUpdate_4.76.24101387_Updater.pkg: Operation not permitted (os error 1))",
+                "erasing a graveyard entry failed: could not erase 2 entries (first: <name>: Operation not permitted (os error 1))",
+            ),
+            (
+                "erasing a graveyard entry failed: could not erase 3728 entries (first: mkmf.log: Permission denied (os error 13))",
+                "erasing a graveyard entry failed: could not erase 3728 entries (first: <name>: Permission denied (os error 13))",
+            ),
+            (
+                "leftovers.caches failed: could not erase 5 entries (first: c6cafe6b1a56ed8b739253d6df90ca6a-le64.cache-3: Permission denied (os error 13))",
+                "leftovers.caches failed: could not erase 5 entries (first: <name>: Permission denied (os error 13))",
+            ),
+            ("could not erase requirements.txt: Permission denied (os error 13)", "could not erase <name>: Permission denied (os error 13)"),
+            ("could not erase Client Work Q3.key: Operation not permitted", "could not erase <name>: Operation not permitted"),
+            ("could not erase 1 entry (first: CODE_OF_CONDUCT.md)", "could not erase 1 entry (first: <name>)"),
+            // Why it was not permitted reaches the report whole.
+            (
+                "could not erase 2 entries (first: Updater.pkg: Operation not permitted (os error 1); it is locked (uchg))",
+                "could not erase 2 entries (first: <name>: Operation not permitted (os error 1); it is locked (uchg))",
+            ),
+            (
+                "could not erase Updater.pkg: Operation not permitted (os error 1); another user owns it in a sticky folder",
+                "could not erase <name>: Operation not permitted (os error 1); another user owns it in a sticky folder",
+            ),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(scrub(raw), want, "{}", raw);
+        }
+        // Paths still read as paths, and the counts stay.
+        assert_eq!(scrub("could not erase /opt/x/y.pkg: Permission denied"), "could not erase <path>: Permission denied");
+        assert_eq!(scrub("could not erase 2 entries (first: /var/tmp/a b: denied)"), "could not erase 2 entries (first: <path>: denied)");
     }
 
     #[test]
