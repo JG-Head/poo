@@ -453,11 +453,11 @@ final class Store {
                 // A CLI from before incremental scans always walks everything.
                 data = try await runScan(["scan", "--progress"])
             }
-            let stamp = Self.reportFileStamp()
             let r = try await Task.detached(priority: .userInitiated) {
                 try JSONDecoder().decode(Report.self, from: data)
             }.value
-            if let stamp { loadedReportStamp = stamp }
+            // No stamp for the file here: this report came from stdout, and `poo watch` or a clean may
+            // have rewritten report.json since. The watcher loads it; `show` drops it if it's the same.
             show(r, animated: true)
         } catch {
             scanError = error.localizedDescription

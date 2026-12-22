@@ -85,7 +85,7 @@ private struct MainSidebar: View {
                     Label(s.title, systemImage: s.symbol).textStyle(.body)
                     Spacer()
                     if s.section == .elsewhere, store.hasReport {
-                        let b = store.reportOnly.reduce(UInt64(0)) { $0 + $1.total_bytes } + store.snapshotBytes + (store.purgeable >= 1_000_000_000 ? store.purgeable : 0)
+                        let b = ElsewhereView.bytes(items: store.reportOnly, snapshots: store.snapshotBytes, purgeable: store.purgeable)
                         if b > 0 {
                             Text(Fmt.bytes(b)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
                         }
