@@ -179,11 +179,32 @@ tags = ["swift", "build-output"]
 stacks = ["swift"]
 names = [".build"]
 parent_any = ["Package.swift"]
+params.artifacts_below = 1
+params.artifacts_below_rules = ["swift.build-output"]
 cost = "rebuild"
 rebuild = "swift build / swift test"
 warm_days = 14
-description = "SwiftPM build output. Every package you `swift test` in builds its own copy of shared dependencies."
+description = "SwiftPM build data and downloaded dependencies. Cleaning this keeps separately listed compiler output and removes checkouts, repositories, package state and build files."
 recommend = "Large monorepos with many local packages pay this per package and per worktree."
+
+[[rule]]
+id = "swift.build-output"
+name = "SwiftPM compiler output"
+bucket = "build"
+group = "Swift"
+kind = "artifact"
+tags = ["swift", "build-output"]
+stacks = ["swift"]
+# Not index-build: SourceKit-LSP's background index keeps a whole SwiftPM scratch folder
+# there, with its own checkouts and package state, so it stays with .build.
+names = ["out", "*-*-*"]
+params.parent_name = ".build"
+params.grandparent_file = "Package.swift"
+params.children_by_name = { out = ["Products", "Intermediates.noindex", "ModuleCache.noindex"], "*-*-*" = ["debug", "release"] }
+cost = "rebuild"
+rebuild = "swift build / swift test (no download needed)"
+warm_days = 14
+description = "SwiftPM compiler output. Downloaded checkouts and package state stay in place."
 
 [[rule]]
 id = "swift.swiftpm-cache"

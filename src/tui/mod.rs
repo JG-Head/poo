@@ -59,7 +59,11 @@ extern "C" fn on_quit_signal(_: libc::c_int) {
 
 fn install_quit_handler() {
     unsafe {
-        for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+        #[cfg(unix)]
+        let signals = [libc::SIGTERM, libc::SIGHUP, libc::SIGINT];
+        #[cfg(windows)]
+        let signals = [libc::SIGTERM, libc::SIGINT];
+        for sig in signals {
             libc::signal(sig, on_quit_signal as *const () as libc::sighandler_t);
         }
     }

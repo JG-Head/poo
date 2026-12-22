@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 490" fill="none" stroke="#372922" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="silver">
+      <stop stop-color="#8890a2"/><stop offset=".32" stop-color="#fffaf0"/><stop offset=".58" stop-color="#d3dae6"/><stop offset="1" stop-color="#929bac"/>
+    </linearGradient>
+    <g id="bolt">
+      <path fill="url(#silver)" d="M-6 1V18Q0 23 6 18V1Z"/>
+      <path d="M-6 11 6 8m-12 9 12-3" stroke-width="2"/>
+      <rect width="23" height="13" x="-11.5" y="-6" fill="#999fa9" rx="5"/>
+      <ellipse rx="11.5" ry="6" cy="-4" fill="#e1e4e7"/>
+      <path d="m-5-4 10 .5m-4-3-2 5" stroke-width="2.4"/>
+    </g>
+  </defs>
+  <g transform="translate(48 134) rotate(-19)">
+    <path fill="url(#silver)" d="M-6 80H6V158L3 171H-3L-6 158Z"/>
+    <path fill="#f79030" d="M-22 19Q-22 2 0 2T22 19V62Q14 71 18 81V96H-18V81Q-14 71-22 62Z"/>
+    <path d="M-16 36V21Q-16 11-6 10" stroke="#ffd984" stroke-width="5"/>
+    <path d="M14 18V59M0 21V56M-12 44V59" stroke="#b75226" stroke-width="6"/>
+    <path d="M-3 20V53" stroke="#ffcd68" stroke-width="5"/>
+    <rect x="-21" width="42" y="80" height="18" rx="5" fill="#434457"/>
+    <path d="M-13 85H-3" stroke="#9798a8"/>
+  </g>
+  <g transform="translate(1127 243) rotate(21)">
+    <path fill="url(#silver)" fill-rule="evenodd" d="M-10 49Q-42 25-11 2V25L0 31L11 25V2Q42 25 10 49L10 133C35 160-35 160-10 133ZM-6 143a6 6 0 1 0 12 0a6 6 0 1 0-12 0"/>
+    <path stroke="#7d8493" stroke-width="5" d="M0 52V121"/>
+    <path stroke="#fff" d="M-6 48V96"/>
+  </g>
+  <use href="#bolt" transform="translate(94 96) rotate(26)"/>
+  <use href="#bolt" transform="translate(49 357) rotate(-45)"/>
+  <use href="#bolt" transform="translate(1091 126) rotate(-36)"/>
+  <use href="#bolt" transform="translate(1140 162) rotate(27)"/>
+</svg>

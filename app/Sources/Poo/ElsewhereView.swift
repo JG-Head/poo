@@ -86,10 +86,9 @@ struct ElsewhereView: View {
     }
 
     /// Size shown in the sidebar.
-    static func bytes(_ r: Report, items reportOnly: [Item], purgeable: UInt64) -> UInt64 {
+    static func bytes(items reportOnly: [Item], snapshots: UInt64, purgeable: UInt64) -> UInt64 {
         let items = reportOnly.reduce(UInt64(0)) { $0 + $1.total_bytes }
-        let snaps = r.snapshots.flatMap { $0.count > 0 ? $0.bytes : nil } ?? 0
-        return items + snaps + (purgeable >= 1_000_000_000 ? purgeable : 0)
+        return items + snapshots + (purgeable >= 1_000_000_000 ? purgeable : 0)
     }
 }
 

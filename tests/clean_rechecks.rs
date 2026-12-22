@@ -1,7 +1,8 @@
 //! What can change between the scan and a clean by id: an agent opens the worktree, someone
 //! commits in it, an app that uses a cache starts. The clean looks again with the process
-//! list it already has. Everything runs in a throwaway HOME and POO_HOME, with copies of
-//! `sleep` standing in for the agent and the app. One test: env vars are process-wide.
+//! list it already has. Everything runs in a throwaway HOME and POO_HOME, with renamed copies
+//! of this test binary standing in for the agent and the app. One test sets env vars, which
+//! are process-wide; the other is the stand-in.
 #![cfg(target_os = "macos")]
 
 use poo::catalog;
@@ -9,7 +10,7 @@ use poo::clean::{self, CleanOptions};
 use poo::config::Config;
 use poo::model::*;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 fn git(dir: &Path, args: &[&str]) {
@@ -31,13 +32,21 @@ fn item(path: &Path, rule: &str, kind: &str) -> Item {
     .unwrap()
 }
 
-/// Runs a copy of `sleep` named `name` in `cwd` and waits until the process list shows it.
+/// Runs a copy of this test binary named `name` in `cwd`, sleeping in `stand_in`, and waits
+/// until the process list shows it. Not a copy of /bin/sleep: macOS kills a copied platform
+/// binary within half a second, and a clean after that rightly finds nothing running.
 fn spawn_as(bin: &Path, name: &str, cwd: &Path) -> Child {
     let exe = bin.join(name);
     if !exe.exists() {
-        std::fs::copy("/bin/sleep", &exe).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
     }
-    let child = Command::new(&exe).arg("60").current_dir(cwd).spawn().unwrap();
+    let child = Command::new(&exe)
+        .args(["--exact", "stand_in", "--ignored", "--quiet"])
+        .env("POO_STAND_IN", "1")
+        .stdout(Stdio::null())
+        .current_dir(cwd)
+        .spawn()
+        .unwrap();
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         if poo::procs::list().iter().any(|p| p.pid == child.id() as i32 && p.name == name) {
@@ -46,6 +55,15 @@ fn spawn_as(bin: &Path, name: &str, cwd: &Path) -> Child {
         std::thread::sleep(Duration::from_millis(100));
     }
     panic!("{} never showed up in the process list", name);
+}
+
+/// What `spawn_as` runs: an agent or an app that stays open for a minute.
+#[test]
+#[ignore = "run by spawn_as"]
+fn stand_in() {
+    if std::env::var_os("POO_STAND_IN").is_some() {
+        std::thread::sleep(Duration::from_secs(60));
+    }
 }
 
 fn set_mtime(p: &Path, when: SystemTime) {
@@ -105,6 +123,8 @@ running_apps = ["poofakeapp"]
     git(&repo, &["worktree", "add", "-q", &wt.to_string_lossy()]);
     let mut wt_item = item(&wt, "git.worktrees", "worktree-remove");
     wt_item.repo = Some(repo.to_string_lossy().to_string());
+    // The scan measured it after it was made.
+    wt_item.last_used = Some(poo::util::now());
     let gitdir = repo.join(".git/worktrees/repo-wt");
     let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
     let age_worktree = || {

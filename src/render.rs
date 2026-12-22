@@ -406,11 +406,14 @@ pub fn item_detail(i: &Item, rule: Option<&crate::catalog::Rule>) {
     if let Some(a) = &i.agent {
         kv(&st, "agent", a);
     }
+    let pack_files = i.meta.get("pack_garbage").and_then(|v| v.as_array());
     for (k, v) in &i.meta {
-        kv(&st, k, &v.to_string().trim_matches('"').to_string());
+        if k != "pack_garbage" || pack_files.is_none() {
+            kv(&st, k, &v.to_string().trim_matches('"').to_string());
+        }
     }
     let action = match i.action.kind {
-        ActionKind::Command => format!("runs `{}`", i.action.command.clone().unwrap_or_default().join(" ")),
+        ActionKind::Command => format!("runs `{}`", crate::util::shown_command(&i.action.command.clone().unwrap_or_default())),
         ActionKind::WorktreeRemove => "git worktree remove (refuses uncommitted changes)".into(),
         ActionKind::Delete => "delete".into(),
         ActionKind::Trash => "move to Trash".into(),
@@ -425,7 +428,16 @@ pub fn item_detail(i: &Item, rule: Option<&crate::catalog::Rule>) {
             kv(&st, "tip", &st.dim(rec));
         }
     }
-    if !i.children.is_empty() {
+    if let Some(files) = pack_files {
+        println!();
+        println!("  {}", st.dim("Git pack files"));
+        for file in files {
+            if let (Some(name), Some(size), Some(modified)) = (file["name"].as_str(), file["bytes"].as_u64(), file["modified"].as_i64()) {
+                let days = crate::util::days_since(modified) as u64;
+                println!("  {:>9}  {}  {} ago", bytes(size), name, plural(days, "day"));
+            }
+        }
+    } else if !i.children.is_empty() {
         println!();
         println!("  {}", st.dim("inside"));
         let max = i.children.iter().map(|c| c.bytes).max().unwrap_or(1).max(1);
@@ -753,6 +765,9 @@ pub fn backups(list: &[crate::backup::Backup], total: u64, cfg: &crate::config::
         "{}",
         st.dim(&if cfg.auto_prune_days > 0 { format!("file backups older than {} days are pruned", cfg.auto_prune_days) } else { "kept until you prune".into() })
     );
+    if list.iter().any(|b| b.head.is_some()) {
+        println!("{}", st.dim("put a removed worktree back with its stash and files: poo backups recover <id>"));
+    }
 }
 
 /// One live progress line for `poo clean` on a terminal (no newline).

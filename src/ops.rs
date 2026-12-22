@@ -35,55 +35,181 @@ impl Ctx {
 /// The current report. Reads reuse a report from the last few seconds, otherwise update
 /// it from the file-change journal (only what changed is measured again). A full walk
 /// happens on `rescan`, when the journal cannot help, or when the report is too old.
+///
+/// In an MCP server (`scan::wait_budget`), a call waits at most `scan.mcp_wait_seconds` for
+/// the update: a scan of hundreds of worktrees, or another poo's scan it takes turns with,
+/// must not leave an agent waiting for minutes. Past that the update goes on and the call
+/// answers from the last report, saying so (`take_stale_note`).
 pub fn report(ctx: &Ctx, rescan: bool, opts: ScanOptions) -> Result<Report> {
+    report_with(ctx, rescan, opts, true)
+}
+
+/// `report` for a clean to pick from: never the last report in place of an update that is
+/// still running. In an MCP server it gives up with `scan::ScanBusy` instead.
+pub fn report_current(ctx: &Ctx, opts: ScanOptions) -> Result<Report> {
+    report_with(ctx, false, opts, false)
+}
+
+fn report_with(ctx: &Ctx, rescan: bool, opts: ScanOptions, stale_ok: bool) -> Result<Report> {
     let cached = if rescan { None } else { scan::load_report().filter(|r| r.version == crate::VERSION) };
     if let Some(r) = &cached {
         if now() - r.scanned_at < ctx.cfg.scan.fresh_seconds as i64 {
             return Ok(cached.unwrap());
         }
     }
-    // One scan at a time; one that finished while this waited serves.
-    let _lock = match scan::scan_turn(scan::reusable(&opts)) {
+    match scan::wait_budget() {
+        Some(budget) if opts.on_progress.is_none() => bounded(ctx, cached, opts, budget, stale_ok),
+        _ => refresh(&ctx.cfg, &ctx.cat, cached, &opts),
+    }
+}
+
+/// Brings the report up to date: one scan at a time, and one that finished while this
+/// waited serves.
+fn refresh(cfg: &Config, cat: &Catalog, cached: Option<Report>, opts: &ScanOptions) -> Result<Report> {
+    let _lock = match scan::scan_turn(scan::reusable(opts)) {
         scan::ScanTurn::Done(r) => return Ok(r),
         scan::ScanTurn::Go(lock) => lock,
     };
     let r = if opts.full {
-        scan::scan(&ctx.cfg, &ctx.cat, &opts)
-    } else if let Some(r) = scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
+        scan::scan(cfg, cat, opts)
+    } else if let Some(r) = scan::scan_incremental(cfg, cat, opts) {
         r
     } else {
         match cached {
-            Some(r) if now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60 => return Ok(r),
-            _ => scan::scan(&ctx.cfg, &ctx.cat, &opts),
+            Some(r) if now() - r.scanned_at < cfg.scan.cache_minutes as i64 * 60 => return Ok(r),
+            _ => scan::scan(cfg, cat, opts),
         }
     };
     scan::save_report(&r)?;
     Ok(r)
 }
 
+/// The update an MCP call stopped waiting for, still running on a thread of its own (it
+/// holds the scan lock, so no other scan starts). The next call waits for it, not a new one.
+static UPDATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<Result<Report>>>> = std::sync::Mutex::new(None);
+
+thread_local! {
+    static STALE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why the report this thread got last is not up to date: it is the last one saved, while an
+/// update still runs. An MCP answer built from it carries this. Taken once.
+pub fn take_stale_note() -> Option<String> {
+    STALE.with(|s| s.borrow_mut().take())
+}
+
+/// An update an MCP call stopped waiting for is still running in this process.
+fn update_running() -> bool {
+    let slot = UPDATE.lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_ref().is_some_and(|rx| matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)))
+}
+
+/// `refresh` on a thread of its own, waited for up to `budget`. Past it the update goes on
+/// and the call answers from the last report on disk with a note, or (for a clean, or before
+/// any report) fails with `scan::ScanBusy`.
+fn bounded(ctx: &Ctx, cached: Option<Report>, opts: ScanOptions, budget: std::time::Duration, stale_ok: bool) -> Result<Report> {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+    let running = UPDATE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // One that finished since saved its report, which this call found too old: not an answer.
+    // A full walk or partial scan is not served by a plain update either.
+    let rx = match running {
+        Some(rx) if scan::reusable(&opts) && matches!(rx.try_recv(), Err(TryRecvError::Empty)) => rx,
+        _ => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let cfg = ctx.cfg.clone();
+            let opts = ScanOptions { on_progress: None, ..opts };
+            std::thread::spawn(move || {
+                let cat = catalog::load(&cfg);
+                let _ = tx.send(refresh(&cfg, &cat, cached, &opts));
+            });
+            rx
+        }
+    };
+    match rx.recv_timeout(budget) {
+        Ok(r) => return r,
+        Err(RecvTimeoutError::Timeout) => *UPDATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx),
+        Err(RecvTimeoutError::Disconnected) => bail!("the report could not be updated"),
+    }
+    let busy = scan::ScanBusy(scan::scan_holder());
+    let last = if stale_ok { scan::load_report().filter(|r| r.version == crate::VERSION) } else { None };
+    let Some(r) = last else { return Err(busy.into()) };
+    let note = format!(
+        "{}, so this answer is from the report poo saved {} ago and may miss changes since; ask again in a minute",
+        busy,
+        crate::util::ago_secs(now() - r.scanned_at)
+    );
+    STALE.with(|s| *s.borrow_mut() = Some(note));
+    Ok(r)
+}
+
 /// The report to clean picked items from. Items picked by id come from a report someone just
 /// looked at, so the cached one (within `scan.cache_minutes`) serves when it has them all:
 /// no walk before the clean, which re-checks each item anyway (its rule still matches, the
-/// floor, guards, running builds and apps, agents and recent git activity in worktrees). A
-/// cached report older than a couple of minutes is first brought up to date from the
-/// file-change journal, which only measures what changed; when the journal cannot help, the
-/// cached one still serves. Missing ids or an old cache fall back to `report`.
+/// floor, guards, running builds and apps, agents, recent git activity in worktrees, and use
+/// since the scan: `recent::admit`). A cached report older than a couple of minutes is first
+/// brought up to date from the file-change journal, which only measures what changed; when
+/// the journal cannot help, the cached one still serves. Missing ids or an old cache fall back
+/// to `report`.
+///
+/// In an MCP server while another scan runs, the cached report serves as it is, with a note
+/// (`take_stale_note`): an agent picked these ids from it (`report` answers from it while a
+/// scan runs), the clean touches only them, and checks each again as it would after an
+/// update. An id it does not know answers busy at once; an older report waits for the scan.
 pub fn report_for_ids(ctx: &Ctx, keys: &[String], opts: ScanOptions) -> Result<Report> {
-    let cached = scan::load_report().filter(|r| {
-        r.version == crate::VERSION
-            && now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60
-            && keys.iter().all(|k| find_item(r, k).is_some())
-    });
-    match cached {
+    let recent = scan::load_report().filter(|r| r.version == crate::VERSION && now() - r.scanned_at < ctx.cfg.scan.cache_minutes as i64 * 60);
+    if scan::wait_budget().is_some() && (update_running() || scan::scan_running()) {
+        let Some(r) = recent else { return report_current(ctx, opts) };
+        let busy = scan::ScanBusy(scan::scan_holder());
+        let unknown: Vec<String> = keys.iter().filter(|k| find_item(&r, k).is_none()).cloned().collect();
+        if !unknown.is_empty() {
+            return Err(IdsBusy { unknown, age: now() - r.scanned_at, busy }.into());
+        }
+        let note = format!(
+            "{}, so these items are from the report poo saved {} ago; each was checked again before cleaning (its rule, the safety floor, running builds and apps, use since the scan)",
+            busy,
+            crate::util::ago_secs(now() - r.scanned_at)
+        );
+        STALE.with(|s| *s.borrow_mut() = Some(note));
+        return Ok(r);
+    }
+    match recent.filter(|r| keys.iter().all(|k| find_item(r, k).is_some())) {
         Some(r) if now() - r.scanned_at < IDS_FRESH_SECS => Ok(r),
-        Some(r) => match scan::scan_incremental(&ctx.cfg, &ctx.cat, &opts) {
-            Some(fresh) => {
-                scan::save_report(&fresh)?;
-                Ok(fresh)
-            }
-            None => Ok(r),
-        },
-        None => report(ctx, false, opts),
+        Some(r) => update_for_ids(ctx, r, &opts),
+        None => report_current(ctx, opts),
+    }
+}
+
+/// A clean by ids while another scan runs, with ids the last report does not have: it may be
+/// a folder that scan is finding, so nothing is cleaned and nothing is waited for.
+#[derive(Debug)]
+pub struct IdsBusy {
+    pub unknown: Vec<String>,
+    pub age: i64,
+    pub busy: scan::ScanBusy,
+}
+
+impl std::fmt::Display for IdsBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ids: Vec<String> = self.unknown.iter().map(|k| format!("`{}`", k)).collect();
+        write!(f, "no item {} in the report poo saved {} ago, and {}", ids.join(", "), crate::util::ago_secs(self.age), self.busy)
+    }
+}
+
+impl std::error::Error for IdsBusy {}
+
+/// The journal update before a clean by ids, in its turn with other scans (`refresh`): it
+/// saves the report and index another poo may be writing. One that saved meanwhile serves.
+fn update_for_ids(ctx: &Ctx, cached: Report, opts: &ScanOptions) -> Result<Report> {
+    let _lock = match scan::scan_turn(scan::reusable(opts)) {
+        scan::ScanTurn::Done(r) => return Ok(r),
+        scan::ScanTurn::Go(lock) => lock,
+    };
+    match scan::scan_incremental(&ctx.cfg, &ctx.cat, opts) {
+        Some(fresh) => {
+            scan::save_report(&fresh)?;
+            Ok(fresh)
+        }
+        None => Ok(cached),
     }
 }
 
@@ -144,7 +270,7 @@ pub fn find_item<'a>(r: &'a Report, key: &str) -> Option<&'a Item> {
         return Some(i);
     }
     let p = expand(key);
-    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let p = crate::util::canonicalize(&p).unwrap_or(p);
     let ps = p.to_string_lossy();
     r.items.iter().find(|i| i.path == ps)
 }
@@ -191,18 +317,55 @@ pub fn make_plan(ctx: &Ctx, r: &Report, id: &str, target: Option<u64>, f: &Filte
     Ok(plan::evaluate(&p, r, f, target, &ctx.cat, adm))
 }
 
-/// Removes cleaned items from the cached report so follow-up commands stay accurate.
+/// Removes cleaned items from the cached report so follow-up commands stay accurate, and
+/// from the saved report and index, in its turn with other scans (`save_cleaned`).
 pub fn forget_cleaned(ctx: &Ctx, r: &mut Report, res: &crate::clean::CleanResult) {
-    let gone: std::collections::HashSet<&str> =
+    let gone: Vec<String> =
         res.results
             .iter()
             // Already gone (removed outside poo since the scan) is just as gone: never offer it again.
             .filter(|x| x.status == "cleaned" || x.reason.as_deref() == Some(crate::clean::GONE))
-            .map(|x| x.path.as_str())
+            .map(|x| x.path.clone())
             .collect();
     if gone.is_empty() {
         return;
     }
+    drop_paths(ctx, r, &gone);
+    // An agent's clean from the last report while another scan runs answers now; the report
+    // and index are updated once that scan lets go.
+    if scan::wait_budget().is_some() && (update_running() || scan::scan_running()) {
+        let mine = r.clone();
+        std::thread::spawn(move || {
+            if let Ok(ctx) = Ctx::load() {
+                save_cleaned(&ctx, mine, &gone);
+            }
+        });
+    } else {
+        save_cleaned(ctx, r.clone(), &gone);
+    }
+}
+
+/// Saves the report without cleaned paths, under the scan lock: a scan that saved one after
+/// the report the clean picked from has them dropped from its own, never replaced by an
+/// older one.
+fn save_cleaned(ctx: &Ctx, mine: Report, gone: &[String]) {
+    let _lock = match scan::scan_turn(false) {
+        scan::ScanTurn::Go(lock) => lock,
+        scan::ScanTurn::Done(r) => unreachable!("never reuses: {}", r.scanned_at),
+    };
+    let r = match scan::load_report() {
+        Some(mut newer) if newer.scanned_at > mine.scanned_at => {
+            drop_paths(ctx, &mut newer, gone);
+            newer
+        }
+        _ => mine,
+    };
+    let _ = scan::save_report(&r);
+    scan::forget_in_index(gone);
+}
+
+fn drop_paths(ctx: &Ctx, r: &mut Report, gone: &[String]) {
+    let gone: std::collections::HashSet<&str> = gone.iter().map(|g| g.as_str()).collect();
     // Items a cleaned folder kept (`inner`) are still there.
     let stayed: std::collections::HashSet<String> = r
         .items
@@ -234,8 +397,6 @@ pub fn forget_cleaned(ctx: &Ctx, r: &mut Report, res: &crate::clean::CleanResult
     }
     r.disk = crate::fsutil::disk_info(&crate::util::home());
     refresh_plans(ctx, r);
-    let _ = scan::save_report(r);
-    scan::forget_in_index(&gone.iter().map(|g| g.to_string()).collect::<Vec<_>>());
 }
 
 pub fn worktrees(r: &Report) -> Value {
@@ -290,7 +451,7 @@ pub fn catalog_json(cat: &Catalog) -> Value {
 
 pub fn explain(ctx: &Ctx, r: Option<&Report>, raw: &str) -> Value {
     let p = expand(raw);
-    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let p = crate::util::canonicalize(&p).unwrap_or(p);
     let exists = p.exists();
     let mut matches = vec![];
     if exists && p.is_dir() {
@@ -303,7 +464,7 @@ pub fn explain(ctx: &Ctx, r: Option<&Report>, raw: &str) -> Value {
             }
         }
     }
-    for rule in ctx.cat.rules.iter().filter(|r| r.kind == RuleKind::Path) {
+    for rule in ctx.cat.rules.iter().filter(|r| r.kind == RuleKind::Path && !r.path_excluded(&p)) {
         for pat in &rule.paths {
             let ep = expand(pat);
             let hits = crate::fsutil::expand_glob(&ep);
@@ -323,8 +484,8 @@ pub fn explain(ctx: &Ctx, r: Option<&Report>, raw: &str) -> Value {
             .map(compact)
     });
     let ignored = p.parent().map(|parent| {
-        std::process::Command::new("git")
-            .args(["-C", &parent.to_string_lossy(), "check-ignore", "-q", &p.to_string_lossy()])
+        crate::providers::git::command(parent)
+            .args(["check-ignore", "-q", &p.to_string_lossy()])
             // Outside a repo git says "fatal: not a git repository": that just means no.
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -598,7 +759,7 @@ pub fn remove_bucket(ctx: &Ctx, id: &str, move_to: Option<&str>) -> Result<Confi
 
 pub fn add_root(cfg: &Config, path: &str) -> Result<Config> {
     let p = expand(path);
-    let p = std::fs::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
+    let p = crate::util::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
     let mut c = cfg.clone();
     if c.roots.is_empty() {
         // First explicit root: keep the detected ones the user was already using.
@@ -609,7 +770,7 @@ pub fn add_root(cfg: &Config, path: &str) -> Result<Config> {
         c.roots.push(t.clone());
     }
     // A folder turned down in setup and now added on purpose: walk it after all.
-    c.scan.exclude.retain(|x| x != &t && std::fs::canonicalize(expand(x)).ok().as_ref() != Some(&p));
+    c.scan.exclude.retain(|x| x != &t && crate::util::canonicalize(expand(x)).ok().as_ref() != Some(&p));
     Ok(c)
 }
 
@@ -619,11 +780,11 @@ pub fn remove_root(cfg: &Config, path: &str) -> Result<Config> {
         c.roots = cfg.effective_roots().0.iter().map(|r| tilde(r)).collect();
     }
     let target = expand(path);
-    let target = std::fs::canonicalize(&target).unwrap_or(target);
+    let target = crate::util::canonicalize(&target).unwrap_or(target);
     let before = c.roots.len();
     c.roots.retain(|r| {
         let e = expand(r);
-        std::fs::canonicalize(&e).unwrap_or(e) != target
+        crate::util::canonicalize(&e).unwrap_or(e) != target
     });
     if c.roots.len() == before {
         bail!("{} is not a root", path);
@@ -633,7 +794,7 @@ pub fn remove_root(cfg: &Config, path: &str) -> Result<Config> {
 
 pub fn set_project_policy(cfg: &Config, path: &str, policy: ProjectPolicy, note: Option<String>) -> Result<Config> {
     let p = expand(path);
-    let p: PathBuf = std::fs::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
+    let p: PathBuf = crate::util::canonicalize(&p).map_err(|_| anyhow!("{} does not exist", path))?;
     let mut c = cfg.clone();
     let key = p.to_string_lossy().to_string();
     if policy == ProjectPolicy::Auto && note.is_none() {

@@ -345,7 +345,14 @@ fn parse_volumes(v: &plist::Value, dev: &str) -> (Vec<Volume>, Option<u64>) {
     (vec![], None)
 }
 
+/// Only APFS has containers to read: elsewhere there are no other volumes to list.
+#[cfg(not(target_os = "macos"))]
+fn device_of(_: &Path) -> Option<String> {
+    None
+}
+
 /// "disk3s5" for the volume holding `p`.
+#[cfg(target_os = "macos")]
 fn device_of(p: &Path) -> Option<String> {
     use std::ffi::CStr;
     use std::os::unix::ffi::OsStrExt;

@@ -28,13 +28,15 @@ struct TierBadge: View {
 /// Disk usage: used (gray), the part nothing is using (accent), free.
 struct DiskBar: View {
     var report: Report
+    var disk: DiskInfo? = nil
     /// Just the bar, for dense layouts that show the numbers elsewhere.
     var compact = false
 
     var body: some View {
-        let total = Double(max(report.disk.total, 1))
-        let reclaim = min(report.notInUseBytes, report.disk.used)
-        let other = report.disk.used - reclaim
+        let d = disk ?? report.disk
+        let total = Double(max(d.total, 1))
+        let reclaim = min(report.notInUseBytes, d.used)
+        let other = d.used - reclaim
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
                 HStack(spacing: 0) {
@@ -45,16 +47,16 @@ struct DiskBar: View {
                         .frame(width: max(0, geo.size.width * Double(reclaim) / total))
                         .help("Not in use: \(Fmt.bytes(reclaim))")
                     Rectangle().fill(Palette.free)
-                        .help("Free: \(Fmt.bytes(report.disk.free))")
+                        .help("Free: \(Fmt.bytes(d.free))")
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
             }
             .frame(height: compact ? 6 : 10)
             if !compact {
             HStack(spacing: 14) {
-                Text("\(Fmt.bytes(report.disk.free)) free")
+                Text("\(Fmt.bytes(d.free)) free")
                     .fontWeight(.semibold)
-                    + Text(" of \(Fmt.bytes(report.disk.total))").foregroundColor(.secondary)
+                    + Text(" of \(Fmt.bytes(d.total))").foregroundColor(.secondary)
                 Spacer()
                 legend(Palette.reclaim, "\(Fmt.bytes(reclaim)) not in use")
                 legend(Palette.neutral, "\(Fmt.bytes(other)) in use")

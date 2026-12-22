@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 
 #[test]
+#[cfg_attr(windows, ignore = "makes a file name with a newline, which Windows does not allow")]
 fn dirty_check_keeps_untracked_source_beside_build_output() {
     let root = std::env::temp_dir().join(format!("poo-worktree-untracked-{}", std::process::id()));
     let output = root.join("new-module/build");

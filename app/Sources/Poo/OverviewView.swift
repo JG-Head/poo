@@ -63,7 +63,7 @@ struct OverviewView: View {
 
     private func summary(_ r: Report) -> some View {
         let stale = r.plan("stale")
-        let d = DiskBreakdown(report: r)
+        let d = DiskBreakdown(report: r, disk: store.disk)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(Fmt.bytes(d.free)) free")

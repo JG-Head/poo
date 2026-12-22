@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import Observation
 import SwiftUI
@@ -7,6 +8,9 @@ import SwiftUI
 @Observable
 final class Store {
     var report: Report?
+    /// Live disk space reading from `statfs`, kept separate from `report` so periodic free-space
+    /// ticks do not invalidate views that only depend on the scan report.
+    var disk: DiskInfo?
     var scanning = false
     var progress: ScanProgress?
     /// Something the user asked for failed (a setting, a clean, a backup). Scans never clear it.
@@ -45,7 +49,11 @@ final class Store {
     /// `poo watch` is running and watching the dev roots.
     var watching = false
     /// `poo watch` saw changes and is scanning them.
-    var pendingChanges = false
+    @ObservationIgnored private(set) var pendingChanges = false
+    /// Only exposed to the UI when a watched update takes longer than a brief moment,
+    /// avoiding toolbar spin and subtitle relayout flicker on quick background scans.
+    private(set) var showingPendingChanges = false
+    @ObservationIgnored private var pendingShowTask: Task<Void, Never>?
     /// `[menubar]` from config.toml.
     var menubar = MenubarSettings.cached()
     /// Areas left out of the menu bar panel's clean (bucket/group keys).
@@ -60,9 +68,49 @@ final class Store {
     @ObservationIgnored private(set) var live: LiveSync?
     /// Identifies the report on screen, so reloading the same file is a no-op.
     @ObservationIgnored private var reportKey: String?
+    /// File stamp of `report.json` last loaded or currently loading, so `FileWatcher` and
+    /// `poo watch` never decode the same write twice.
+    @ObservationIgnored private var loadedReportStamp: ReportFileStamp?
+    @ObservationIgnored private var loadingReportStamp: ReportFileStamp?
 
-    /// A scan or a watched change is being picked up.
-    var refreshing: Bool { scanning || pendingChanges }
+    private struct ReportFileStamp: Equatable {
+        var ino: UInt64
+        var mtimeSec: Int
+        var mtimeNsec: Int
+        var size: Int64
+    }
+
+    private static func reportFileStamp(_ url: URL = PooCLI.reportURL) -> ReportFileStamp? {
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return nil }
+        return ReportFileStamp(
+            ino: st.st_ino,
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec,
+            size: st.st_size
+        )
+    }
+
+    /// A scan or a watched change taking longer than a brief moment is being picked up.
+    var refreshing: Bool { scanning || showingPendingChanges }
+
+    func setPendingChanges(_ pending: Bool) {
+        if pending {
+            pendingChanges = true
+            guard !showingPendingChanges, pendingShowTask == nil else { return }
+            pendingShowTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard let self, !Task.isCancelled, self.pendingChanges else { return }
+                self.pendingShowTask = nil
+                if !self.showingPendingChanges { self.showingPendingChanges = true }
+            }
+        } else {
+            pendingShowTask?.cancel()
+            pendingShowTask = nil
+            pendingChanges = false
+            if showingPendingChanges { showingPendingChanges = false }
+        }
+    }
 
     /// What the banners show: an action that failed, else a scan that failed.
     var shownError: String? { error ?? scanError }
@@ -80,6 +128,16 @@ final class Store {
 
     // MARK: Derived from the report, computed once per report instead of in every view body
 
+    /// True while a report is loaded, without exposing the whole `report` struct to chrome views.
+    private(set) var hasReport = false
+    /// Bytes nothing is using right now across visible buckets.
+    private(set) var notInUseBytes: UInt64 = 0
+    /// Visible buckets, biggest first, for the sidebar.
+    private(set) var visibleBuckets: [BucketSummary] = []
+    /// Plans offered under "Bigger Cleanups".
+    private(set) var biggerPlans: [PlanSummary] = []
+    /// Local Time Machine snapshot bytes for the Elsewhere sidebar badge.
+    private(set) var snapshotBytes: UInt64 = 0
     /// Areas with something not in use, biggest first (overview, menu bar panel).
     private(set) var areas: [AreaSummary] = []
     /// Cleanable items nothing is using, biggest first.
@@ -106,15 +164,40 @@ final class Store {
         groupsCache = nil
         projectItemsCache = nil
         guard let r = report else {
-            areas = []; notInUse = []; reportOnly = []; bigDownloads = []; largest = []; itemIndex = [:]
-            menuAreas = []; menuItems = []
+            if hasReport { hasReport = false }
+            if notInUseBytes != 0 { notInUseBytes = 0 }
+            if !visibleBuckets.isEmpty { visibleBuckets = [] }
+            if !biggerPlans.isEmpty { biggerPlans = [] }
+            if snapshotBytes != 0 { snapshotBytes = 0 }
+            if !areas.isEmpty { areas = [] }
+            if !notInUse.isEmpty { notInUse = [] }
+            if !reportOnly.isEmpty { reportOnly = [] }
+            if !bigDownloads.isEmpty { bigDownloads = [] }
+            if !largest.isEmpty { largest = [] }
+            itemIndex = [:]
+            if !menuAreas.isEmpty { menuAreas = [] }
+            if !menuItems.isEmpty { menuItems = [] }
             return
         }
-        largest = Array(r.items.filter { !$0.isReportOnly }.sorted { $0.total_bytes > $1.total_bytes }.prefix(12))
-        reportOnly = r.items.filter(\.isReportOnly).sorted { $0.total_bytes > $1.total_bytes }
-        bigDownloads = r.items.filter(\.isBigDownload).sorted { $0.total_bytes > $1.total_bytes }
-        areas = AreaSummary.notInUse(r)
-        notInUse = r.items.filter { $0.status == .notInUse && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+        if !hasReport { hasReport = true }
+        let newNotInUseBytes = r.notInUseBytes
+        if newNotInUseBytes != notInUseBytes { notInUseBytes = newNotInUseBytes }
+        let newVisibleBuckets = r.visibleBuckets.sorted { $0.bytes > $1.bytes }
+        if newVisibleBuckets != visibleBuckets { visibleBuckets = newVisibleBuckets }
+        let newBiggerPlans = r.plans.filter { $0.id != "stale" && $0.id != "emergency" }
+        if newBiggerPlans != biggerPlans { biggerPlans = newBiggerPlans }
+        let newSnapshotBytes = r.snapshots.flatMap { $0.count > 0 ? $0.bytes : nil } ?? 0
+        if newSnapshotBytes != snapshotBytes { snapshotBytes = newSnapshotBytes }
+        let newLargest = Array(r.items.filter { !$0.isReportOnly }.sorted { $0.total_bytes > $1.total_bytes }.prefix(12))
+        if newLargest != largest { largest = newLargest }
+        let newReportOnly = r.items.filter(\.isReportOnly).sorted { $0.total_bytes > $1.total_bytes }
+        if newReportOnly != reportOnly { reportOnly = newReportOnly }
+        let newBigDownloads = r.items.filter(\.isBigDownload).sorted { $0.total_bytes > $1.total_bytes }
+        if newBigDownloads != bigDownloads { bigDownloads = newBigDownloads }
+        let newAreas = AreaSummary.notInUse(r)
+        if newAreas != areas { areas = newAreas }
+        let newNotInUse = r.items.filter { $0.status == .notInUse && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+        if newNotInUse != notInUse { notInUse = newNotInUse }
         deriveMenu()
         var idx: [String: Int] = [:]
         idx.reserveCapacity(r.items.count)
@@ -125,12 +208,14 @@ final class Store {
     private func deriveMenu() {
         guard let r = report else { return }
         if menuLevel == .standard {
-            menuAreas = areas
-            menuItems = notInUse
+            if menuAreas != areas { menuAreas = areas }
+            if menuItems != notInUse { menuItems = notInUse }
         } else {
             let tiers = menuLevel.tiers
-            menuAreas = AreaSummary.build(r, tiers: tiers)
-            menuItems = r.items.filter { tiers.contains($0.tier) && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+            let newMenuAreas = AreaSummary.build(r, tiers: tiers)
+            if newMenuAreas != menuAreas { menuAreas = newMenuAreas }
+            let newMenuItems = r.items.filter { tiers.contains($0.tier) && $0.isCleanable }.sorted { $0.total_bytes > $1.total_bytes }
+            if newMenuItems != menuItems { menuItems = newMenuItems }
         }
     }
 
@@ -160,10 +245,12 @@ final class Store {
 
     init() {
         // First frame from the cached report; rescan in the background when stale.
+        loadedReportStamp = Self.reportFileStamp()
         report = PooCLI.cachedReport()
+        disk = report?.disk
         reportKey = report.map(Self.key)
         derive()
-        if let f = FreeSpace.read() { applyFree(f.free, total: f.total, animated: false) }
+        if let f = FreeSpace.read() { applyFree(f.free, total: f.total) }
         // No scan before setup: the first scan waits for dev folders and permissions.
         Task {
             await AppPrefsSync.migrate()
@@ -203,16 +290,20 @@ final class Store {
 
     enum SpaceLevel { case ok, low, critical }
 
-    /// Low below the menu bar threshold; critical below half of it. Never tinted when warnings are off.
-    var spaceLevel: SpaceLevel {
-        guard menubar.warn, let d = report?.disk, let t = menubar.threshold(total: d.total) else { return .ok }
+    private static func spaceLevel(disk d: DiskInfo?, menubar: MenubarSettings) -> SpaceLevel {
+        guard menubar.warn, let d, let t = menubar.threshold(total: d.total) else { return .ok }
         if d.free < t / 2 { return .critical }
         return d.free < t ? .low : .ok
     }
 
+    /// Low below the menu bar threshold; critical below half of it. Never tinted when warnings are off.
+    var spaceLevel: SpaceLevel {
+        Self.spaceLevel(disk: disk, menubar: menubar)
+    }
+
     /// Free space is below the menu bar's warning threshold.
     var menubarWarns: Bool {
-        guard menubar.warn, let d = report?.disk, let t = menubar.threshold(total: d.total) else { return false }
+        guard menubar.warn, let d = disk, let t = menubar.threshold(total: d.total) else { return false }
         return d.free < t
     }
 
@@ -228,17 +319,21 @@ final class Store {
         "\(r.scanned_at)/\(r.duration_ms)/\(r.total_bytes)/\(r.items.count)"
     }
 
-    /// Shows a newer report without blanking: numbers animate from the old values.
-    private func show(_ new: Report) {
+    /// Shows a newer report without blanking; user-triggered scans animate from the old values.
+    private func show(_ new: Report, animated: Bool = true) {
+        if let old = report, new.scanned_at < old.scanned_at { return }
         let k = Self.key(new)
         guard k != reportKey else { return }
         reportKey = k
-        var new = new
-        // Keep the live free-space reading; the report's is from scan time.
-        if let old = report, Self.sameVolume(old, new) {
-            new.disk = old.disk
+        if disk == nil || disk?.total != new.disk.total {
+            disk = new.disk
         }
-        withAnimation(.smooth(duration: 0.45)) {
+        if animated {
+            withAnimation(.smooth(duration: 0.45)) {
+                report = new
+                derive()
+            }
+        } else {
             report = new
             derive()
         }
@@ -246,16 +341,21 @@ final class Store {
         updateFreeSpace()
     }
 
-    private static func sameVolume(_ a: Report, _ b: Report) -> Bool { a.disk.total == b.disk.total }
-
-    /// Reloads `report.json` after the CLI rewrote it. Decodes off the main thread.
-    func reloadCachedReport() async {
+    /// Reloads `report.json` after the CLI rewrote it. Decodes off the main thread and skips
+    /// files whose stat stamp was already loaded (or is already being decoded).
+    func reloadCachedReport(animated: Bool = false) async {
         let url = PooCLI.reportURL
+        let stamp = Self.reportFileStamp(url)
+        if let stamp, stamp == loadedReportStamp || stamp == loadingReportStamp { return }
+        loadingReportStamp = stamp
         let r = await Task.detached(priority: .userInitiated) { () -> Report? in
             guard let d = try? Data(contentsOf: url) else { return nil }
             return try? JSONDecoder().decode(Report.self, from: d)
         }.value
-        if let r { show(r) }
+        if loadingReportStamp == stamp { loadingReportStamp = nil }
+        guard let r else { return }
+        if let stamp { loadedReportStamp = stamp }
+        show(r, animated: animated)
     }
 
     /// Space macOS can reclaim on its own (purgeable caches, local snapshots): what it offers
@@ -273,29 +373,31 @@ final class Store {
         if p != purgeable { purgeable = p }
     }
 
-    /// Reads free space with `statfs` (a cheap syscall) and updates the numbers if they moved.
+    /// Reads free space with `statfs` (a cheap syscall) and updates `disk` if anything shown moved.
     func updateFreeSpace() {
         guard let f = FreeSpace.read() else { return }
-        applyFree(f.free, total: f.total, animated: true)
+        applyFree(f.free, total: f.total)
     }
 
-    private func applyFree(_ free: UInt64, total: UInt64, animated: Bool) {
-        guard var r = report, r.disk.total == total || r.disk.total == 0 else { return }
+    private func applyFree(_ free: UInt64, total: UInt64) {
+        guard let d = disk, d.total == total || d.total == 0 else { return }
         // Ignore wobble below what the UI shows, so views don't redraw for nothing.
-        let delta = free > r.disk.free ? free - r.disk.free : r.disk.free - free
+        let delta = free > d.free ? free - d.free : d.free - free
         guard delta >= 5_000_000 else { return }
-        r.disk.free = free
-        r.disk.used = total > free ? total - free : 0
-        if animated {
-            withAnimation(.smooth) { report = r }
-        } else {
-            report = r
-        }
+        let next = DiskInfo(total: total, free: free, used: total > free ? total - free : 0)
+        let pctBefore = d.total > 0 ? Int((Double(d.free) / Double(d.total) * 100).rounded()) : 0
+        let pctAfter = next.total > 0 ? Int((Double(next.free) / Double(next.total) * 100).rounded()) : 0
+        let levelBefore = Self.spaceLevel(disk: d, menubar: menubar)
+        let levelAfter = Self.spaceLevel(disk: next, menubar: menubar)
+        let lowBefore = d.total > 0 && d.free < d.total / 10
+        let lowAfter = next.total > 0 && next.free < next.total / 10
+        guard Fmt.bytes(next.free) != Fmt.bytes(d.free) || pctBefore != pctAfter || levelBefore != levelAfter || lowBefore != lowAfter else { return }
+        disk = next
     }
 
     var freeText: String {
-        guard let r = report else { return "poo" }
-        return Fmt.bytes(r.disk.free)
+        guard let d = disk else { return "poo" }
+        return Fmt.bytes(d.free)
     }
 
     func refreshIfStale() async {
@@ -354,7 +456,9 @@ final class Store {
             let r = try await Task.detached(priority: .userInitiated) {
                 try JSONDecoder().decode(Report.self, from: data)
             }.value
-            show(r)
+            // No stamp for the file here: this report came from stdout, and `poo watch` or a clean may
+            // have rewritten report.json since. The watcher loads it; `show` drops it if it's the same.
+            show(r, animated: true)
         } catch {
             scanError = error.localizedDescription
         }
@@ -411,7 +515,7 @@ final class Store {
 
     /// Starts a clean with live progress. The sheet shows the returned session.
     func startClean(_ items: [Item], mode: CleanMode, dryRun: Bool = false) -> CleanSession {
-        let session = CleanSession(items: items, freeBefore: report?.disk.free)
+        let session = CleanSession(items: items, freeBefore: disk?.free ?? report?.disk.free)
         session.dryRun = dryRun
         busy = true
         Task {
@@ -438,7 +542,7 @@ final class Store {
             }
             busy = false
             if !dryRun {
-                await reloadCachedReport()
+                await reloadCachedReport(animated: true)
                 selection.subtract(items.map(\.id))
                 await loadHistory()
                 await scan()
@@ -478,7 +582,7 @@ final class Store {
             self.error = error.localizedDescription
         }
         // The CLI already removed cleaned items from the cached report.
-        await reloadCachedReport()
+        await reloadCachedReport(animated: true)
         selection.removeAll()
         updateFreeSpace()
         await loadHistory()
@@ -488,7 +592,7 @@ final class Store {
     /// Below the low-disk guard's threshold, or under 10% free.
     var isLowOnSpace: Bool {
         if lowDisk { return true }
-        guard let d = report?.disk, d.total > 0 else { return false }
+        guard let d = disk, d.total > 0 else { return false }
         return d.free < d.total / 10
     }
 

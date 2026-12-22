@@ -8,7 +8,7 @@ use crate::util::{bytes, now};
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,9 @@ pub struct WatchOptions {
     pub json: bool,
 }
 
+/// Minimum gap between consecutive dev-triggered updates under continuous churn.
+/// An isolated change after a quiet period still updates right after `debounce`.
+const DEV_GAP: Duration = Duration::from_secs(15);
 /// Changes outside dev folders (app caches churn constantly) update at most this often.
 const OTHER_GAP: Duration = Duration::from_secs(60);
 /// A clean in progress holds updates back (its own deletions would trigger them, and the
@@ -33,15 +36,21 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
     let watched = scan::watch_roots(&roots);
     let (tx, rx) = mpsc::channel::<Vec<PathBuf>>();
     let w = watched.clone();
-    std::thread::spawn(move || crate::fsevents::watch(&w, 0.5, tx));
+    let latency = (o.debounce.as_secs_f64() * 0.5).clamp(0.2, 1.0);
+    std::thread::spawn(move || crate::fsevents::watch(&w, latency, tx));
+    // The app starts it (macOS only): leave with the app.
+    #[cfg(unix)]
     let parent = unsafe { libc::getppid() };
     // Started with a pipe on stdin (the app): leave when it closes, even if the app crashed.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(0, &mut st) } == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFIFO {
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            std::process::exit(0);
-        });
+    #[cfg(unix)]
+    {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(0, &mut st) } == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFIFO {
+            std::thread::spawn(|| {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                std::process::exit(0);
+            });
+        }
     }
     let state = crate::config::state_dir();
     let config_file = crate::config::config_dir().join("config.toml");
@@ -58,16 +67,18 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
     let mut held_since: Option<Instant> = None;
     loop {
         // Started by the app: leave with it.
+        #[cfg(unix)]
         if parent != 1 && unsafe { libc::getppid() } == 1 {
             return Ok(());
         }
-        match rx.recv_timeout(Duration::from_millis(500)) {
+        let wait = if first_dev.is_some() || other { Duration::from_millis(500) } else { Duration::from_secs(2) };
+        match rx.recv_timeout(wait) {
             Ok(batch) => {
                 for p in batch {
-                    if p.starts_with(&state) || scan::path_forms(&p).iter().any(|f| f.starts_with(&state)) {
+                    if path_in_prefix(&p, &state) {
                         continue;
                     }
-                    if scan::path_forms(&p).iter().any(|f| roots.iter().any(|r| f.starts_with(r))) {
+                    if path_in_any(&p, &roots) {
                         first_dev.get_or_insert_with(Instant::now);
                         last_dev = Instant::now();
                         changed += 1;
@@ -85,7 +96,7 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
         }
         let config_now = crate::fsutil::mtime(&config_file);
         let config_changed = config_now != config_mtime;
-        let dev_due = first_dev.map_or(false, |f| last_dev.elapsed() >= o.debounce || f.elapsed() >= MAX_WAIT);
+        let dev_due = is_dev_due(first_dev, last_dev, last_update, o.debounce);
         let other_due = other && last_update.elapsed() >= OTHER_GAP;
         if dev_due || other_due || config_changed || last_update.elapsed() >= o.every {
             if crate::schedule::clean_running() && held_since.get_or_insert_with(Instant::now).elapsed() < CLEAN_HOLD {
@@ -114,17 +125,19 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
 fn update(ctx: &Ctx, o: &WatchOptions, _changed: usize) -> HashSet<PathBuf> {
     let t = Instant::now();
     // One scan at a time: a scan the app or a schedule ran meanwhile serves.
-    let (r, incremental, lock) = match scan::scan_turn(true) {
-        scan::ScanTurn::Done(r) => (r, true, None),
+    let (r, incremental, known, lock) = match scan::scan_turn(true) {
+        scan::ScanTurn::Done(r) => {
+            let known = scan::load_index().map(|i| scan::watched_non_dev(&i.raws)).unwrap_or_default();
+            (r, true, known, None)
+        }
         scan::ScanTurn::Go(lock) => {
-            let (r, incremental) = match scan::scan_incremental(&ctx.cfg, &ctx.cat, &ScanOptions::default()) {
-                Some(r) => (r, true),
-                None => (scan::scan(&ctx.cfg, &ctx.cat, &ScanOptions::default()), false),
-            };
+            // Nobody waits on these: they follow what changes, at background priority.
+            let opts = ScanOptions { background: true, ..Default::default() };
+            let (r, incremental, known) = scan::scan_for_watch(&ctx.cfg, &ctx.cat, &opts);
             if let Err(e) = scan::save_report(&r) {
                 emit(o.json, json!({"event": "error", "message": e.to_string()}), &format!("could not save the report: {}", e));
             }
-            (r, incremental, Some(lock))
+            (r, incremental, known, Some(lock))
         }
     };
     drop(lock);
@@ -149,9 +162,24 @@ fn update(ctx: &Ctx, o: &WatchOptions, _changed: usize) -> HashSet<PathBuf> {
             bytes(r.disk.free)
         ),
     );
-    scan::load_index()
-        .map(|i| i.raws.into_iter().filter(|r| !r.is_virtual && r.origin != "walk" && r.origin != "worktree").map(|r| r.path).collect())
-        .unwrap_or_default()
+    known
+}
+
+fn is_dev_due(first_dev: Option<Instant>, last_dev: Instant, last_update: Instant, debounce: Duration) -> bool {
+    first_dev.map_or(false, |f| (last_dev.elapsed() >= debounce && last_update.elapsed() >= DEV_GAP) || f.elapsed() >= MAX_WAIT)
+}
+
+fn has_private_alias(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    s.starts_with("/private/var/") || s.starts_with("/private/tmp/")
+}
+
+fn path_in_prefix(p: &Path, prefix: &Path) -> bool {
+    p.starts_with(prefix) || (has_private_alias(p) && scan::path_forms(p).iter().any(|f| f.starts_with(prefix)))
+}
+
+fn path_in_any(p: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|r| p.starts_with(r)) || (has_private_alias(p) && scan::path_forms(p).iter().any(|f| roots.iter().any(|r| f.starts_with(r))))
 }
 
 fn emit(json: bool, v: Value, human: &str) {
@@ -166,8 +194,44 @@ fn emit(json: bool, v: Value, human: &str) {
 
 /// Local wall-clock time as HH:MM:SS.
 fn clock(secs: i64) -> String {
-    let t = secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+    let tm = crate::util::local_tm(secs);
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_due_fires_after_debounce_when_quiet() {
+        let now = Instant::now();
+        let debounce = Duration::from_secs(2);
+        let last_update = now.checked_sub(Duration::from_secs(30)).unwrap();
+        let first = now.checked_sub(Duration::from_secs(3)).unwrap();
+        let last = now.checked_sub(Duration::from_secs(3)).unwrap();
+        assert!(is_dev_due(Some(first), last, last_update, debounce));
+    }
+
+    #[test]
+    fn dev_due_throttles_back_to_back_churn_until_dev_gap() {
+        let now = Instant::now();
+        let debounce = Duration::from_secs(2);
+        let last_update = now.checked_sub(Duration::from_secs(5)).unwrap();
+        let first = now.checked_sub(Duration::from_secs(4)).unwrap();
+        let last = now.checked_sub(Duration::from_secs(3)).unwrap();
+        assert!(!is_dev_due(Some(first), last, last_update, debounce));
+
+        let older_update = now.checked_sub(DEV_GAP + Duration::from_secs(1)).unwrap();
+        assert!(is_dev_due(Some(first), last, older_update, debounce));
+    }
+
+    #[test]
+    fn dev_due_still_respects_max_wait_during_continuous_writes() {
+        let now = Instant::now();
+        let debounce = Duration::from_secs(2);
+        let last_update = now.checked_sub(Duration::from_secs(35)).unwrap();
+        let first = now.checked_sub(MAX_WAIT + Duration::from_secs(1)).unwrap();
+        // Writing right now (0s quiet), but waited longer than MAX_WAIT.
+        assert!(is_dev_due(Some(first), now, last_update, debounce));
+    }
 }

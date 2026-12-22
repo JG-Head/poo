@@ -4,7 +4,7 @@
 use crate::catalog::Catalog;
 use crate::config::Config;
 use crate::model::{Report, RuleKind, Tier};
-use crate::util::{bytes, home, tilde, which};
+use crate::util::{bytes, home, tilde, tool_command, which};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -119,14 +119,24 @@ fn specs() -> Vec<Spec> {
     ]
 }
 
+/// A `poo` entry under the servers key itself: "poo" anywhere else in the file (a project
+/// folder, a tool name) is not a registration.
 fn mcp_registered(spec: &Spec) -> bool {
+    let json_has = |path: &Path, key: &str| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .is_some_and(|v| v.get(key).and_then(|m| m.as_object()).is_some_and(|m| m.contains_key("poo")))
+    };
     match &spec.mcp {
-        McpKind::ClaudeCli => {
-            let f = home().join(".claude.json");
-            std::fs::read_to_string(f).map(|t| t.contains("\"poo\"")).unwrap_or(false)
-        }
-        McpKind::CodexToml(p) => std::fs::read_to_string(p).map(|t| t.contains("[mcp_servers.poo]")).unwrap_or(false),
-        McpKind::JsonServers(p) | McpKind::OpenCode(p) => std::fs::read_to_string(p).map(|t| t.contains("\"poo\"")).unwrap_or(false),
+        McpKind::ClaudeCli => json_has(&home().join(".claude.json"), "mcpServers"),
+        // A config this toml parser cannot read still counts by the table header poo writes.
+        McpKind::CodexToml(p) => std::fs::read_to_string(p).is_ok_and(|t| match t.parse::<toml::Table>() {
+            Ok(table) => table.get("mcp_servers").and_then(|v| v.as_table()).is_some_and(|m| m.contains_key("poo")),
+            Err(_) => t.contains("[mcp_servers.poo]"),
+        }),
+        McpKind::JsonServers(p) => json_has(p, "mcpServers"),
+        McpKind::OpenCode(p) => json_has(p, "mcp"),
         McpKind::None => false,
     }
 }
@@ -164,7 +174,10 @@ pub fn status() -> Vec<Target> {
 /// Atomic write that refuses hard-linked files and keeps permissions.
 fn write_atomic(path: &Path, content: &str) -> Result<()> {
     if let Ok(md) = std::fs::metadata(path) {
+        #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use crate::windows::MetadataExt;
         if md.nlink() > 1 {
             anyhow::bail!("{} is hard-linked; not touching it", path.display());
         }
@@ -209,11 +222,12 @@ pub fn install(id: &str, skill: bool, mcp: bool) -> Result<Vec<String>> {
     if mcp {
         match &spec.mcp {
             McpKind::ClaudeCli => {
-                if which("claude").is_some() {
-                    let _ = std::process::Command::new("claude").args(["mcp", "remove", "--scope", "user", "poo"]).output();
-                    let out = std::process::Command::new("claude")
+                if let Some(mut claude) = tool_command("claude") {
+                    let _ = tool_command("claude").map(|mut c| c.args(["mcp", "remove", "--scope", "user", "poo"]).output());
+                    let out = claude
                         .args(["mcp", "add", "--scope", "user", "poo", "--", &bin, "mcp"])
-                        .output()?;
+                        .output()
+                        .context("running `claude mcp add`")?;
                     if !out.status.success() {
                         anyhow::bail!("claude mcp add failed: {}", String::from_utf8_lossy(&out.stderr).trim());
                     }
@@ -272,7 +286,7 @@ pub fn uninstall(id: &str) -> Result<Vec<String>> {
     }
     match &spec.mcp {
         McpKind::ClaudeCli if which("claude").is_some() => {
-            let _ = std::process::Command::new("claude").args(["mcp", "remove", "--scope", "user", "poo"]).output();
+            let _ = tool_command("claude").map(|mut c| c.args(["mcp", "remove", "--scope", "user", "poo"]).output());
             done.push("claude mcp remove poo".into());
         }
         McpKind::JsonServers(p) if p.exists() => {

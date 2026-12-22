@@ -275,8 +275,11 @@ pub fn launch(cfg: &Config, l: &Launcher, b: &Brief) -> Result<String> {
                 args.join(" ")
             );
             std::fs::write(&script, text)?;
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+            }
             let status = std::process::Command::new("open").args(["-a", &cfg.agents.terminal_app, &script.to_string_lossy()]).status()?;
             if !status.success() {
                 bail!("could not open {} (set agents.terminal_app)", cfg.agents.terminal_app);

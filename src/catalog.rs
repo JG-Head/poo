@@ -27,6 +27,7 @@ pub fn is_core_rule(id: &str) -> bool {
 
 pub const PROVIDERS: &[(&str, &str)] = &[
     ("git-worktrees", "Linked git worktrees of every repo found, with dirty, merged and agent status"),
+    ("git-pack-garbage", "Pack files Git reports as garbage"),
     ("git-ignored", "Large git-ignored folders no other rule explains"),
     ("xcode-derived-data", "Xcode DerivedData folders mapped to their workspace, with orphan detection"),
     ("simulator-devices", "Simulator devices from simctl, with availability and last boot"),
@@ -146,6 +147,11 @@ pub struct Rule {
     pub timeout_secs: u64,
 }
 
+pub(crate) fn is_single_name(value: &str) -> bool {
+    let mut parts = Path::new(value).components();
+    matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none()
+}
+
 impl Rule {
     /// Whether an artifact rule could match a folder of this name (the cheap first test of
     /// `matches_artifact`; the folder and its parent need no reading for it).
@@ -155,6 +161,28 @@ impl Rule {
 
     /// Whether a directory found while walking matches this artifact rule.
     pub fn matches_artifact(&self, name: &str, path: &Path, parent: &[String], children: &[String]) -> bool {
+        if !self.artifact_name_matches(name) || !self.parent_name_matches(path) {
+            return false;
+        }
+        // The only check here that reads the disk, so it comes last.
+        let context = self.param_str("grandparent_file").map_or(true, |file| {
+            is_single_name(&file) && path.parent().filter(|p| {
+                std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+            }).and_then(Path::parent).is_some_and(|p| p.join(file).is_file())
+        });
+        self.matches_artifact_with_context(name, path, parent, children, context)
+    }
+
+    /// `params.parent_name`: the folder it sits in has this name (output inside another
+    /// tool's build folder).
+    fn parent_name_matches(&self, path: &Path) -> bool {
+        self.param_str("parent_name").is_none_or(|n| path.parent().is_some_and(|p| p.file_name().is_some_and(|v| v == n.as_str())))
+    }
+
+    pub(crate) fn matches_artifact_with_context(&self, name: &str, path: &Path, parent: &[String], children: &[String], context: bool) -> bool {
+        if !context || !self.parent_name_matches(path) {
+            return false;
+        }
         if self.kind != RuleKind::Artifact || !self.names.matches(name) {
             return false;
         }
@@ -166,6 +194,15 @@ impl Rule {
         }
         if !self.parent_none.is_empty() && self.parent_none.any(parent) {
             return false;
+        }
+        if let Some(layouts) = self.params.get("children_by_name").and_then(|v| v.as_table()) {
+            let matches = layouts.iter().any(|(pattern, values)| {
+                globset::Glob::new(pattern).is_ok_and(|g| g.compile_matcher().is_match(name))
+                    && values.as_array().is_some_and(|values| values.iter().filter_map(|v| v.as_str()).any(|pattern| {
+                        globset::Glob::new(pattern).is_ok_and(|g| children.iter().any(|child| g.compile_matcher().is_match(child)))
+                    }))
+            });
+            if !matches { return false; }
         }
         if !self.children_any.is_empty() && !self.children_any.any(children) {
             return false;
@@ -180,7 +217,7 @@ impl Rule {
         if !self.path_contains.is_empty() && !self.path_contains.iter().any(|s| p.contains(s.as_str())) {
             return false;
         }
-        if self.path_excludes.iter().any(|s| p.contains(s.as_str())) {
+        if self.path_excluded(path) {
             return false;
         }
         for (file, prefix) in &self.contains {
@@ -189,6 +226,12 @@ impl Rule {
             }
         }
         true
+    }
+
+    /// `path_excludes`: full paths this rule leaves alone, whatever else matches.
+    pub fn path_excluded(&self, path: &Path) -> bool {
+        let p = path.to_string_lossy();
+        self.path_excludes.iter().any(|s| p.contains(s.as_str()))
     }
 
     /// The owner command to clean with, when this rule has one and its tool is installed.
@@ -339,6 +382,7 @@ impl Catalog {
                 rule: r.id.as_str(),
                 tools: known.iter().flat_map(|k| k.0.iter().map(String::as_str)).collect(),
                 isolated: !known.is_empty() && known.iter().all(|k| k.1),
+                nested: r.param_str("parent_name").is_some(),
             })
         });
         crate::procs::build_touches(p, path, checkout, scope.as_ref())

@@ -4,41 +4,11 @@ struct MainWindow: View {
     @Environment(Store.self) private var store
     @Environment(Navigation.self) private var nav
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.textScale) private var textScale
 
     var body: some View {
         @Bindable var nav = nav
         NavigationSplitView {
-            List(selection: $nav.section) {
-                ForEach(Array(Navigation.menuSections.enumerated()), id: \.offset) { _, s in
-                    HStack {
-                        Label(s.title, systemImage: s.symbol).textStyle(.body)
-                        Spacer()
-                        if s.section == .elsewhere, let r = store.report, case let b = ElsewhereView.bytes(r, items: store.reportOnly, purgeable: store.purgeable), b > 0 {
-                            Text(Fmt.bytes(b)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        if s.section == .downloads, case let b = store.bigDownloads.reduce(0, { $0 + $1.total_bytes }), b > 0 {
-                            Text(Fmt.bytes(b)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                    }
-                    .tag(s.section)
-                }
-                Section("Buckets") {
-                    ForEach(store.report?.visibleBuckets.sorted { $0.bytes > $1.bytes } ?? []) { b in
-                        HStack {
-                            Label(b.displayName, systemImage: b.symbol)
-                                .textStyle(.body)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text(Fmt.bytes(b.bytes)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        .tag(Navigation.Section.bucket(b.id))
-                        .listItemTint(b.swiftColor)
-                        .contextMenu { BucketContextMenu(bucket: b) }
-                    }
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 200 * textScale, ideal: 230 * textScale, max: 320 * textScale)
+            MainSidebar()
         } detail: {
             Group {
                 switch nav.section ?? .overview {
@@ -59,27 +29,9 @@ struct MainWindow: View {
                 if nav.section != .map, nav.section != .backups, nav.section != .downloads, nav.section != .apps, nav.section != .files { SelectionBar() }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                // Something the CLI refused or failed: say it once, quietly, until dismissed.
-                // Without a report the empty state shows the error instead.
-                if store.report != nil, let e = store.shownError, !store.scanning {
-                    ErrorBanner(message: e) { store.dismissErrors() }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                // A full rescan with numbers on screen: say what it's doing, quietly.
-                if store.report != nil, store.scanning, store.progress != nil {
-                    VStack(spacing: 0) {
-                        ScanProgressView(compact: true)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                        Divider()
-                    }
-                    .background(.bar)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                MainTopBanners()
             }
-            .animation(.smooth, value: store.scanning && store.progress != nil)
-            .animation(.smooth, value: store.shownError)
-            .overlay(alignment: .bottom) { ToastOverlay().animation(.default, value: store.toast) }
+            .overlay(alignment: .bottom) { MainToastOverlay() }
             .onDeleteCommand {
                 if nav.section != .map, nav.section != .backups { nav.review(items: store.selectedItems) }
             }
@@ -116,6 +68,87 @@ struct MainWindow: View {
                 ToolbarItem(placement: .primaryAction) { UpdateButton() }
             }
         }
+    }
+}
+
+/// Sidebar isolated from `MainWindow.body` so bucket/badge updates do not invalidate the detail view.
+private struct MainSidebar: View {
+    @Environment(Store.self) private var store
+    @Environment(Navigation.self) private var nav
+    @Environment(\.textScale) private var textScale
+
+    var body: some View {
+        @Bindable var nav = nav
+        List(selection: $nav.section) {
+            ForEach(Array(Navigation.menuSections.enumerated()), id: \.offset) { _, s in
+                HStack {
+                    Label(s.title, systemImage: s.symbol).textStyle(.body)
+                    Spacer()
+                    if s.section == .elsewhere, store.hasReport {
+                        let b = ElsewhereView.bytes(items: store.reportOnly, snapshots: store.snapshotBytes, purgeable: store.purgeable)
+                        if b > 0 {
+                            Text(Fmt.bytes(b)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    if s.section == .downloads, case let b = store.bigDownloads.reduce(0, { $0 + $1.total_bytes }), b > 0 {
+                        Text(Fmt.bytes(b)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .tag(s.section)
+            }
+            Section("Buckets") {
+                ForEach(store.visibleBuckets) { b in
+                    HStack {
+                        Label(b.displayName, systemImage: b.symbol)
+                            .textStyle(.body)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text(Fmt.bytes(b.bytes)).textStyle(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(Navigation.Section.bucket(b.id))
+                    .listItemTint(b.swiftColor)
+                    .contextMenu { BucketContextMenu(bucket: b) }
+                }
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 200 * textScale, ideal: 230 * textScale, max: 320 * textScale)
+    }
+}
+
+/// Error and full-scan progress banners isolated so status changes don't re-evaluate the detail view.
+private struct MainTopBanners: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Something the CLI refused or failed: say it once, quietly, until dismissed.
+            // Without a report the empty state shows the error instead.
+            if store.hasReport, let e = store.shownError, !store.scanning {
+                ErrorBanner(message: e) { store.dismissErrors() }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            // A full rescan with numbers on screen: say what it's doing, quietly.
+            if store.hasReport, store.scanning, store.progress != nil {
+                VStack(spacing: 0) {
+                    ScanProgressView(compact: true)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                    Divider()
+                }
+                .background(.bar)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth, value: store.scanning && store.progress != nil)
+        .animation(.smooth, value: store.shownError)
+    }
+}
+
+private struct MainToastOverlay: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        ToastOverlay().animation(.default, value: store.toast)
     }
 }
 

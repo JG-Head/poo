@@ -36,6 +36,11 @@ pub struct ScanOptions {
     pub roots_only: bool,
     /// Walk everything even when the index could update incrementally.
     pub full: bool,
+    /// Nobody is waiting on this scan (`poo watch`): with `scan.low_priority` it runs at
+    /// background priority and yields to the rest of the machine, several times slower while
+    /// a build runs. A scan someone asked for (the CLI, the app, an agent's MCP call) keeps
+    /// normal priority, and so does one that holds the clean lock (an agent hook).
+    pub background: bool,
     pub on_progress: Option<Box<dyn Fn(&Progress) + Send + Sync>>,
 }
 
@@ -117,12 +122,8 @@ impl<'a> Walker<'a> {
                         proj.kind = "worktree".into();
                         let common = std::fs::read_to_string(gd.join("commondir"))
                             .ok()
-                            .map(|c| {
-                                let c = PathBuf::from(c.trim());
-                                if c.is_absolute() { c } else { gd.join(c) }
-                            });
+                            .and_then(|c| git::resolve_common_dir(&gd, &c));
                         proj.repo = common
-                            .and_then(|c| std::fs::canonicalize(c).ok())
                             .and_then(|c| c.parent().map(|p| p.to_path_buf()));
                     }
                     if let Ok(head) = std::fs::read_to_string(gd.join("HEAD")) {
@@ -220,19 +221,7 @@ impl<'a> Walker<'a> {
                 })
             };
             if let Some(rule) = matched {
-                // Sizing needs private sizes, which the structural read skipped.
-                let (mut s, children) = self.ctx.size_entries(&read_entries(&e.path), dev, &HashSet::new());
-                s.bytes += e.alloc;
-                s.frees += e.alloc;
-                self.items.lock().unwrap().push(Raw {
-                    path: e.path.clone(),
-                    name: self.label(&e.path, &proj),
-                    rule: rule.id.clone(),
-                    sized: Some((s, children)),
-                    project: proj.as_ref().map(|p| p.path.clone()),
-                    origin: "walk".into(),
-                    ..Default::default()
-                });
+                self.add_artifact(e, rule, &proj, dev);
                 continue;
             }
             if depth < self.max_depth {
@@ -314,20 +303,52 @@ impl<'a> Walker<'a> {
             }
             let is_ignored = proj.as_ref().map_or(false, |p| p.ignored.contains(&e.path));
             if let Some(rule) = self.rules.iter().find(|r| (!r.ignored || is_ignored) && r.matches_artifact(&e.name, &e.path, &entry_names, &child_names)) {
-                let (mut s, children) = self.ctx.size_entries(&read_entries(&e.path), dev, &HashSet::new());
-                s.bytes += e.alloc;
-                s.frees += e.alloc;
+                self.add_artifact(e, rule, &proj, dev);
+            }
+        }
+    }
+
+    fn add_artifact(&self, entry: &Entry, rule: &Rule, proj: &Option<Arc<ProjCtx>>, dev: u64) {
+        let depth = depth_of(rule);
+        let entries = read_entries(&entry.path);
+        let below = if depth > 0 {
+            let rules = nested_rules(rule, &self.rules);
+            artifacts_below(&entries, &rules, depth, dev)
+        } else {
+            vec![]
+        };
+        let below: Vec<_> = below
+            .into_iter()
+            .filter(|(p, _, _)| !self.excluded(p))
+            .collect();
+        let mut excluded = HashSet::new();
+        for (path, child_rule, _) in below {
+            if let Some(sized) = self.ctx.size_path(&path, &HashSet::new()) {
+                excluded.insert(path.clone());
                 self.items.lock().unwrap().push(Raw {
-                    path: e.path.clone(),
-                    name: self.label(&e.path, &proj),
-                    rule: rule.id.clone(),
-                    sized: Some((s, children)),
+                    name: self.label(&path, proj),
+                    path,
+                    rule: child_rule.id.clone(),
+                    sized: Some(sized),
                     project: proj.as_ref().map(|p| p.path.clone()),
                     origin: "walk".into(),
                     ..Default::default()
                 });
             }
         }
+        let (mut sized, children) = self.ctx.size_entries(&entries, dev, &excluded);
+        sized.bytes += entry.alloc;
+        sized.frees += entry.alloc;
+        self.items.lock().unwrap().push(Raw {
+            path: entry.path.clone(),
+            name: self.label(&entry.path, proj),
+            rule: rule.id.clone(),
+            sized: Some((sized, children)),
+            project: proj.as_ref().map(|p| p.path.clone()),
+            disjoint: depth > 0,
+            origin: "walk".into(),
+            ..Default::default()
+        });
     }
 
     fn walk_root(&self, root: &Path) {
@@ -407,7 +428,6 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
             found.push((p, rule, false));
         }
     }
-    let depth_of = |r: &Rule| r.param_u64("artifacts_below").unwrap_or(0).min(MAX_ARTIFACTS_BELOW);
     let opted: Vec<usize> = (0..found.len()).filter(|&i| found[i].2 && depth_of(found[i].1) > 0).collect();
     if opted.is_empty() || artifacts.is_empty() {
         return dedupe_candidates(found);
@@ -421,7 +441,7 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
         .par_iter()
         .map(|&i| {
             let (p, r, _) = &found[i];
-            let Some(dev) = std::fs::symlink_metadata(p).ok().filter(|m| m.is_dir()).map(|m| std::os::unix::fs::MetadataExt::dev(&m)) else {
+            let Some(dev) = std::fs::symlink_metadata(p).ok().filter(|m| m.is_dir()).map(|m| crate::fsutil::dev(&m)) else {
                 return (i, None, vec![]);
             };
             let entries = read_entries_lite(p);
@@ -434,7 +454,7 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
             if let Some(own) = artifacts.iter().find(|a| a.matches_artifact(&name, p, siblings, &here)) {
                 return (i, Some(*own), vec![]);
             }
-            (i, None, artifacts_below(&entries, &artifacts, depth_of(r), dev))
+            (i, None, artifacts_below(&entries, &nested_rules(r, &artifacts), depth_of(r), dev))
         })
         .collect();
     for (i, own, below) in looked {
@@ -448,6 +468,13 @@ fn path_candidates(cat: &Catalog) -> Vec<(PathBuf, &Rule, bool)> {
 
 /// How deep `params.artifacts_below` may look: each level is a directory read per folder.
 const MAX_ARTIFACTS_BELOW: u64 = 4;
+
+fn nested_rules<'a>(parent: &Rule, artifacts: &[&'a Rule]) -> Vec<&'a Rule> {
+    let allowed = parent.param_list("artifacts_below_rules");
+    artifacts.iter().copied().filter(|r| !r.ignored && (allowed.is_empty() || allowed.contains(&r.id))).collect()
+}
+
+fn depth_of(r: &Rule) -> u64 { r.param_u64("artifacts_below").unwrap_or(0).min(MAX_ARTIFACTS_BELOW) }
 
 /// Folders below an `each` child (whose entries are `entries`) that an artifact rule matches,
 /// looking `depth` levels down. A match ends the descent; checkouts and other volumes are left
@@ -505,7 +532,7 @@ fn rule_candidates(rule: &Rule) -> Vec<(PathBuf, &Rule, bool)> {
             for m in matches {
                 if rule.each {
                     for e in read_entries_lite(&m) {
-                        if e.is_symlink || rule.exclude.matches(&e.name) || e.name == ".DS_Store" {
+                        if e.is_symlink || rule.exclude.matches(&e.name) || rule.path_excluded(&e.path) || e.name == ".DS_Store" {
                             continue;
                         }
                         if !e.is_dir {
@@ -526,7 +553,7 @@ fn rule_candidates(rule: &Rule) -> Vec<(PathBuf, &Rule, bool)> {
                     }
                 } else {
                     let name = m.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    if rule.exclude.matches(&name) {
+                    if rule.exclude.matches(&name) || rule.path_excluded(&m) {
                         continue;
                     }
                     found.push((m, rule, false));
@@ -554,7 +581,7 @@ fn dedupe_candidates<'a>(found: Vec<(PathBuf, &'a Rule, bool)>) -> Vec<(PathBuf,
 
 fn rule_with_provider<'a>(cat: &'a Catalog, provider: &str) -> Vec<&'a Rule> {
     // Isolated scans keep only the git providers, which look at the folders being walked.
-    if isolated() && !matches!(provider, "git-ignored" | "git-worktrees") {
+    if isolated() && !matches!(provider, "git-ignored" | "git-worktrees" | "git-pack-garbage") {
         return vec![];
     }
     cat.enabled_rules()
@@ -570,7 +597,58 @@ pub fn isolated() -> bool {
     std::env::var_os("POO_ISOLATED").is_some()
 }
 
+/// Threads a scan uses, first that is set: POO_SCAN_THREADS, `scan.threads`, RAYON_NUM_THREADS,
+/// then half the logical cores. A walk over thousands of worktrees on every core starves the rest
+/// of the machine. RAYON_NUM_THREADS comes after the config: it is shared by every rayon program,
+/// so one set for another tool should not beat what the config file asks for.
+pub fn scan_threads(cfg: &Config) -> usize {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    threads_for(env_count("POO_SCAN_THREADS"), cfg.scan.threads, env_count("RAYON_NUM_THREADS"), cores)
+}
+
+/// A positive whole number from the environment variable `name`.
+fn env_count(name: &str) -> Option<usize> {
+    std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|n| *n > 0)
+}
+
+fn threads_for(poo_env: Option<usize>, configured: usize, rayon_env: Option<usize>, cores: usize) -> usize {
+    poo_env.or((configured > 0).then_some(configured)).or(rayon_env).unwrap_or((cores / 2).max(1))
+}
+
+/// Runs `f` in a pool of `scan_threads` threads instead of the global one. A scan nobody waits
+/// on (`ScanOptions::background`) runs its threads, and the commands it starts, at background
+/// priority when `scan.low_priority` is on; the thread that asked keeps its own. A scan that
+/// runs inside another one (a full walk after an incremental try) keeps the pool it is in.
+fn in_scan_pool<T: Send>(cfg: &Config, opts: &ScanOptions, f: impl FnOnce() -> T + Send) -> T {
+    if rayon::current_thread_index().is_some() {
+        return f();
+    }
+    let low = opts.background && cfg.scan.low_priority;
+    let _children = low.then(crate::util::BackgroundChildren::start);
+    let built = rayon::ThreadPoolBuilder::new()
+        .num_threads(scan_threads(cfg))
+        .thread_name(|i| format!("poo-scan-{i}"))
+        .start_handler(move |_| {
+            if low {
+                crate::util::lower_thread_priority();
+            }
+        })
+        .build();
+    match built {
+        Ok(pool) => pool.install(f),
+        Err(_) => f(),
+    }
+}
+
 pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
+    scan_with_known(cfg, cat, opts).0
+}
+
+fn scan_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSet<PathBuf>) {
+    in_scan_pool(cfg, opts, || scan_walk(cfg, cat, opts))
+}
+
+fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSet<PathBuf>) {
     let started = Instant::now();
     let ctx = SizeCtx::recording(HashMap::new());
     let phase = Mutex::new(String::from("starting"));
@@ -597,7 +675,7 @@ pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
         roots.extend(homes.iter().map(|(p, _)| p.clone()));
     }
     let roots: Vec<PathBuf> = dedupe_roots(
-        roots.into_iter().filter_map(|r| std::fs::canonicalize(&r).ok()).collect(),
+        roots.into_iter().filter_map(|r| crate::util::canonicalize(&r).ok()).collect(),
     );
 
     let done = std::sync::atomic::AtomicBool::new(false);
@@ -803,10 +881,11 @@ pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
 
     *phase.lock().unwrap_or_else(|e| e.into_inner()) = "classifying".into();
     warnings.extend(blocked_warnings());
-    let report = build_report(cfg, cat, raws, found_projects, &procs_list, roots, warnings, started);
+    let known = watched_non_dev(&raws);
+    let report = build_report(cfg, cat, raws, found_projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report built");
     report_progress(true);
-    report
+    (report, known)
 }
 
 fn path_label(path: &Path, rule: &Rule) -> String {
@@ -1283,6 +1362,15 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
     let finish = |mut v: Verdict, t: Tier| {
         v.tier = t;
         tier_risks(t, &mut v.risks);
+        // Git can start or finish an operation in the main repo's metadata without
+        // changing the linked checkout. Recheck even when reusing an indexed Raw.
+        if raw.action == Some(ActionKind::WorktreeRemove) && raw.repo.is_some() {
+            if let Err(reason) = git::check_no_operation(&raw.path) {
+                v.tier = Tier::Protected;
+                v.reasons.insert(0, reason.clone());
+                v.risks.insert(0, Risk::new("git-operation", RiskLevel::Danger, reason));
+            }
+        }
         v
     };
     // Running apps and builds make anything hot, even provider-tiered items.
@@ -1305,6 +1393,12 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
     if let Some(b) = builds.first() {
         v.reasons.push(format!("{} is building here right now", b));
         v.risks.push(Risk::new("build-running", RiskLevel::Danger, format!("{} is running in this checkout; cleaning now can break that build", b)));
+        return finish(v, Tier::Hot);
+    }
+    // A program running from inside it (a CLI version a long session still runs).
+    if let Some(p) = (!raw.is_virtual).then(|| procs::running_from(procs_list, &raw.path)).flatten() {
+        v.reasons.push(format!("{} (pid {}) runs a program from here", p.name, p.pid));
+        v.risks.push(Risk::new("app-running", RiskLevel::Danger, format!("{} (pid {}) runs a program from here; deleting it breaks that process", p.name, p.pid)));
         return finish(v, Tier::Hot);
     }
     // A process its hint names, still running under that name.
@@ -1485,6 +1579,65 @@ fn classify(raw: &Raw, rule: &Rule, cat: &Catalog, cfg: &Config, safety: &crate:
     finish(v, Tier::Warm)
 }
 
+/// Garbage Git reports in each object store, once per store however many checkouts share it.
+/// Report-only: poo never cleans it, it says what does.
+fn pack_garbage_items(rule: &Rule, found: &[FoundProject], roots: Option<&[PathBuf]>) -> Vec<Raw> {
+    // A scan of chosen roots asks only stores inside them (a worktree's store can be elsewhere).
+    let roots: Option<Vec<PathBuf>> = roots.map(|r| r.iter().filter_map(|p| crate::util::canonicalize(p).ok()).collect());
+    let mut stores: HashMap<PathBuf, &FoundProject> = HashMap::new();
+    for project in found.iter().filter(|f| matches!(f.kind.as_str(), "repo" | "worktree" | "submodule")) {
+        let Some(common) = git::common_dir(&project.path) else { continue };
+        if roots.as_ref().is_some_and(|r| !r.iter().any(|root| common.starts_with(root))) {
+            continue;
+        }
+        stores.entry(common).and_modify(|old| {
+            if (project.kind != "repo", &project.path) < (old.kind != "repo", &old.path) { *old = project; }
+        }).or_insert(project);
+    }
+    let cache_path = crate::config::state_dir().join("pack-garbage.json");
+    let seen: HashMap<PathBuf, git::PackGarbageSeen> = std::fs::read(&cache_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let answers: Vec<(PathBuf, &FoundProject, Option<Vec<git::PackFile>>, Option<git::PackGarbageSeen>)> = stores
+        .into_par_iter()
+        .map(|(common, project)| {
+            let (files, keep) = git::pack_garbage_cached(&common, seen.get(&common));
+            (common, project, files, keep)
+        })
+        .collect();
+    // Only the stores this scan found: the file never grows past the repositories you have.
+    let remember: HashMap<&PathBuf, &git::PackGarbageSeen> = answers.iter().filter_map(|(c, _, _, k)| Some((c, k.as_ref()?))).collect();
+    if let Ok(bytes) = serde_json::to_vec(&remember) {
+        let _ = std::fs::create_dir_all(crate::config::state_dir());
+        let tmp = cache_path.with_extension(format!("json.tmp-{}", std::process::id()));
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(tmp, &cache_path);
+        }
+    }
+    answers.into_iter().filter_map(|(common, project, files, _)| {
+        let files = files?;
+        if files.is_empty() { return None; }
+        let total = files.iter().try_fold(0u64, |sum, f| sum.checked_add(f.bytes))?;
+        let newest = files.iter().map(|f| f.modified).max()?;
+        let oldest = files.iter().map(|f| f.modified).min()?;
+        let children = files.iter().map(|f| Child { name: f.path.file_name().unwrap().to_string_lossy().into_owned(), bytes: f.bytes }).collect();
+        let days = crate::util::days_since(oldest).max(0) as u64;
+        let reasons = vec![format!("Git reports {} here as garbage ({}); the oldest was last written {} ago; a fetch or repack may still be running",
+            crate::util::plural(files.len() as u64, "file"), crate::util::bytes(total), crate::util::plural(days, "day"))];
+        let metadata: Vec<_> = files.iter().map(|f| {
+            let name = f.path.file_name().unwrap().to_string_lossy().into_owned();
+            let age_days = crate::util::days_since(f.modified).max(0);
+            serde_json::json!({"name": name, "bytes": f.bytes, "modified": f.modified, "age_days": age_days})
+        }).collect();
+        let mut meta = BTreeMap::new();
+        meta.insert("pack_garbage".into(), serde_json::json!(metadata));
+        // Named after the repository, so a list of them says which one.
+        let repo = if common.file_name().is_some_and(|n| n == ".git") { common.parent() } else { Some(common.as_path()) };
+        let repo = repo.and_then(|r| r.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| rule.name.clone());
+        Some(Raw { path: common.join("objects/pack"), name: format!("{}: {}", repo, rule.name.to_lowercase()), rule: rule.id.clone(),
+            sized: Some((Sized::of(total, files.len() as u64, newest), children)), last_used: Some(newest),
+            project: Some(project.path.clone()), reasons, meta, origin: "pack-garbage".into(), report_only: true, ..Default::default() })
+    }).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_report(
     cfg: &Config,
@@ -1495,6 +1648,7 @@ fn build_report(
     roots: Vec<PathBuf>,
     warnings: Vec<String>,
     started: Instant,
+    opts: &ScanOptions,
 ) -> Report {
     // Projects by path, for activity lookups (longest prefix wins).
     // The deepest project folder above a path is its longest prefix; on duplicates the first wins.
@@ -1509,6 +1663,11 @@ fn build_report(
 
     // Drop raws nested inside another non-worktree item (already counted there).
     let mut raws = raws;
+    if !opts.no_providers {
+        if let Some(rule) = rule_with_provider(cat, "git-pack-garbage").into_iter().next() {
+            raws.extend(pack_garbage_items(rule, &found, opts.roots.as_deref()));
+        }
+    }
     raws.sort_by(|a, b| a.path.cmp(&b.path));
     let mut kept: Vec<Raw> = Vec::with_capacity(raws.len());
     for r in raws {
@@ -1716,6 +1875,7 @@ fn build_report(
         }
     }
 
+    let credential_checks = crate::credentials::checks(&kept, cat, cfg);
     let safety = crate::safety::Safety::new(&cfg.safety);
     let orca = kept.iter().any(|r| r.action == Some(ActionKind::WorktreeRemove)).then(crate::orca::read);
     let mut items: Vec<Item> = vec![];
@@ -1788,6 +1948,9 @@ fn build_report(
         if let Some(k) = tool_kept.get(raw.path.to_string_lossy().as_ref()) {
             tool_keeps(k, sized.bytes, now(), &mut tier, &mut reasons, &mut risks);
         }
+        if let Some(result) = credential_checks.get(&raw.path) {
+            crate::credentials::review(result, &mut tier, &mut reasons, &mut risks);
+        }
         // Removing a whole checkout is more disruptive than deleting its build output:
         // only cold (landed or long unused) worktrees go without --force.
         if raw.action == Some(ActionKind::WorktreeRemove) && !matches!(tier, Tier::Junk | Tier::Cold) {
@@ -1817,7 +1980,8 @@ fn build_report(
         // clean started from the app or a schedule (with a minimal PATH) runs the same one.
         // A tool that is not there leaves the item shown but not cleanable.
         if action_kind == ActionKind::Command {
-            if let Some(argv) = command.as_mut() {
+            // A program named by placeholder ({path}/bin/clean) is known only at clean time.
+            if let Some(argv) = command.as_mut().filter(|a| !a.first().is_some_and(|p| p.contains('{'))) {
                 match crate::util::which(&argv[0]) {
                     Some(bin) => argv[0] = bin.to_string_lossy().to_string(),
                     None => {
@@ -2348,7 +2512,10 @@ fn brew_signature() -> String {
     }
     let Some(brew) = crate::util::which("brew") else { return String::new() };
     let Some(prefix) = brew.parent().and_then(|b| b.parent()) else { return String::new() };
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
+    #[cfg(windows)]
+    use crate::windows::MetadataExt;
     // Nanoseconds: an install in the same second as the last scan still changes it.
     let stamp = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.mtime(), m.mtime_nsec()));
     let mut sig: Vec<(String, (i64, i64))> = vec![];
@@ -2494,7 +2661,7 @@ fn gated_on(cat: &Catalog) -> Vec<String> {
 static FULL_REASON: Mutex<Option<String>> = Mutex::new(None);
 
 /// Records why an incremental scan falls back to a full walk (`POO_TRACE=1` prints it).
-fn full_walk_because(started: &Instant, reason: String) -> Option<Report> {
+fn full_walk_because<T>(started: &Instant, reason: String) -> Option<T> {
     trace(started, &format!("full walk: {}", reason));
     *FULL_REASON.lock().unwrap() = Some(reason);
     None
@@ -2523,7 +2690,7 @@ pub fn scan_roots(cfg: &Config, cat: &Catalog) -> (Vec<PathBuf>, Vec<(PathBuf, S
         .filter(|(p, _)| p.is_dir())
         .collect();
     roots.extend(homes.iter().map(|(p, _)| p.clone()));
-    let roots = dedupe_roots(roots.into_iter().filter_map(|r| std::fs::canonicalize(&r).ok()).collect());
+    let roots = dedupe_roots(roots.into_iter().filter_map(|r| crate::util::canonicalize(&r).ok()).collect());
     (roots, homes, detected)
 }
 
@@ -2531,7 +2698,7 @@ pub fn scan_roots(cfg: &Config, cat: &Catalog) -> (Vec<PathBuf>, Vec<(PathBuf, S
 pub fn watch_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut w = vec![home()];
     if let Ok(t) = std::env::var("TMPDIR") {
-        if let Ok(c) = std::fs::canonicalize(t) {
+        if let Ok(c) = crate::util::canonicalize(t) {
             w.push(c);
         }
     }
@@ -2566,8 +2733,24 @@ pub fn nearest_known(p: &Path, known: &HashSet<PathBuf>) -> Option<PathBuf> {
     None
 }
 
+/// Non-dev item paths from raw scan results, for `poo watch` to recognize changes outside dev roots.
+pub fn watched_non_dev(raws: &[Raw]) -> HashSet<PathBuf> {
+    raws.iter()
+        .filter(|r| !r.is_virtual && r.origin != "walk" && r.origin != "worktree")
+        .map(|r| r.path.clone())
+        .collect()
+}
+
 /// Rescans using the index and the FSEvents journal. None when a full scan is needed.
 pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<Report> {
+    scan_incremental_with_known(cfg, cat, opts).map(|(r, _)| r)
+}
+
+fn scan_incremental_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<(Report, HashSet<PathBuf>)> {
+    in_scan_pool(cfg, opts, || scan_incremental_in(cfg, cat, opts))
+}
+
+fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<(Report, HashSet<PathBuf>)> {
     let started = Instant::now();
     if opts.roots.is_some() || opts.no_providers || opts.roots_only {
         return full_walk_because(&started, "partial scan (roots or providers chosen)".into());
@@ -2667,6 +2850,42 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
         }
     }
 
+    // Discover new nested output before reusing the index.
+    let mut gb = globset::GlobSetBuilder::new();
+    for x in &cfg.scan.exclude {
+        if let Ok(g) = globset::Glob::new(&expand(x).to_string_lossy()) {
+            gb.add(g);
+        }
+    }
+    let exclude_globs = gb.build().unwrap_or_else(|_| globset::GlobSet::empty());
+    let artifacts: Vec<&Rule> = cat
+        .enabled_rules()
+        .filter(|r| r.kind == RuleKind::Artifact && !r.ignored)
+        .collect();
+    for raw in &raws {
+        if raw.origin != "walk" || !dirty.contains(&raw.path) {
+            continue;
+        }
+        let Some(rule) = cat.rule(&raw.rule).filter(|r| depth_of(r) > 0) else {
+            continue;
+        };
+        let Some(dev) = crate::fsutil::dev_of(&raw.path) else {
+            continue;
+        };
+        let nested_rules = nested_rules(rule, &artifacts);
+        if artifacts_below(
+            &read_entries_lite(&raw.path),
+            &nested_rules,
+            depth_of(rule),
+            dev,
+        )
+        .iter()
+        .any(|(p, _, _)| !known.contains(p) && !exclude_globs.is_match(p))
+        {
+            return full_walk_because(&started, "new nested artifact".into());
+        }
+    }
+
     if std::env::var_os("POO_TRACE").is_some() {
         for d in &dirty {
             let b = raws.iter().find(|r| &r.path == d).and_then(|r| r.sized.as_ref()).map_or(0, |s| s.0.bytes);
@@ -2707,12 +2926,6 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
     trace(&started, "resize");
     // Structural changes in dev roots: new build folders, new checkouts.
     let current = Mutex::new(String::new());
-    let mut gb = globset::GlobSetBuilder::new();
-    for x in &cfg.scan.exclude {
-        if let Ok(g) = globset::Glob::new(&expand(x).to_string_lossy()) {
-            gb.add(g);
-        }
-    }
     let mut exclude: HashSet<PathBuf> = known.clone();
     exclude.insert(home().join("Library"));
     exclude.insert(home().join("OrbStack"));
@@ -2723,7 +2936,7 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
         ignored_rule: rule_with_provider(cat, "git-ignored").into_iter().next(),
         ctx: &ctx,
         exclude,
-        exclude_globs: gb.build().unwrap_or_else(|_| globset::GlobSet::empty()),
+        exclude_globs,
         max_depth: cfg.scan.max_depth,
         items: Mutex::new(vec![]),
         projects: Mutex::new(vec![]),
@@ -2954,10 +3167,23 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
     });
     trace(&started, "index");
     warnings.extend(blocked_warnings());
-    let mut report = build_report(cfg, cat, raws, projects, &procs_list, roots, warnings, started);
+    let known = watched_non_dev(&raws);
+    let mut report = build_report(cfg, cat, raws, projects, &procs_list, roots, warnings, started, opts);
     trace(&started, "report");
     report.warnings.retain(|w| !w.is_empty());
-    Some(report)
+    Some((report, known))
+}
+
+/// Incremental scan when possible (else full), returning `(report, was_incremental, non_dev_paths)`
+/// so `poo watch` does not have to re-read and re-parse `index.json` after every update.
+pub fn scan_for_watch(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, bool, HashSet<PathBuf>) {
+    if !opts.full {
+        if let Some((r, known)) = scan_incremental_with_known(cfg, cat, opts) {
+            return (r, true, known);
+        }
+    }
+    let (r, known) = scan_with_known(cfg, cat, opts);
+    (r, false, known)
 }
 
 /// Incremental when possible, full otherwise.
@@ -2998,7 +3224,10 @@ thread_local! {
 
 impl Drop for ScanLock {
     fn drop(&mut self) {
-        if self.0.take().is_some() {
+        if let Some(f) = self.0.take() {
+            // The holder note goes while the lock is still held, so it never names a scan
+            // that finished (an older poo may take the lock next and write none).
+            let _ = f.set_len(0);
             HOLDING.with(|h| h.set(false));
         }
     }
@@ -3014,30 +3243,133 @@ pub enum ScanTurn {
 /// A scan stuck this long (it should not be: every step has a timeout) is not waited for.
 const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// Who holds the scan lock: the process and when its scan started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanHolder {
+    pub pid: u32,
+    pub since: i64,
+}
+
+/// A scan is still running: the lock stayed taken for the whole wait, or an MCP call stopped
+/// waiting for its update (`ops::report`).
+#[derive(Debug, Clone)]
+pub struct ScanBusy(pub Option<ScanHolder>);
+
+impl std::fmt::Display for ScanBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(h) => write!(f, "a scan poo process {} started {} ago is still running", h.pid, crate::util::ago_secs(now() - h.since)),
+            None => write!(f, "another poo scan is still running"),
+        }
+    }
+}
+
+impl std::error::Error for ScanBusy {}
+
+fn lock_path() -> PathBuf {
+    state_dir().join("scan.lock")
+}
+
+/// The scan holding the lock, as its holder wrote it, read without touching the lock. The
+/// note is cleared before the lock is let go, so it never names a scan that finished; one
+/// left by a process that crashed names a process that is gone and does not count. Older poo
+/// versions take turns on the same lock without writing a note: then nobody is named.
+pub fn scan_holder() -> Option<ScanHolder> {
+    holder_in(&lock_path())
+}
+
+fn holder_in(path: &Path) -> Option<ScanHolder> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut it = text.split_whitespace();
+    let h = ScanHolder { pid: it.next()?.parse().ok()?, since: it.next()?.parse().ok()? };
+    alive(h.pid).then_some(h)
+}
+
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    crate::windows::pid_alive(pid)
+}
+
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// Whether a scan holds the lock now, in any poo process (this one included), without
+/// waiting. The shared lock it tries for an instant conflicts only with a scan's exclusive
+/// one, and a scan that finds the lock taken waits its turn rather than giving up.
+pub fn scan_running() -> bool {
+    let Ok(f) = std::fs::File::open(lock_path()) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 }
+    }
+    #[cfg(windows)]
+    {
+        f.try_lock_shared().is_err()
+    }
+}
+
+/// Takes the exclusive lock on `path`, waiting at most `wait`, and writes who holds it.
+/// Ok(None): the file cannot be opened, so there is nothing to take turns on. The bool says
+/// whether it had to wait.
+fn lock_in(path: &Path, wait: std::time::Duration) -> Result<Option<(std::fs::File, bool)>, ScanBusy> {
+    use std::io::{Seek, Write};
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path) else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    let mut waited = false;
+    while !crate::util::try_lock(&f) {
+        if started.elapsed() >= wait {
+            return Err(ScanBusy(holder_in(path)));
+        }
+        waited = true;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    if f.set_len(0).is_ok() && f.rewind().is_ok() {
+        let _ = writeln!(f, "{} {}", std::process::id(), now());
+    }
+    Ok(Some((f, waited)))
+}
+
+/// How long MCP calls wait for the report to update before answering from the one on disk
+/// (seconds; 0 waits as long as a scan may take). Set from `scan.mcp_wait_seconds`.
+static WAIT_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_wait_budget(secs: u64) {
+    WAIT_BUDGET.store(secs, Ordering::Relaxed);
+}
+
+pub fn wait_budget() -> Option<std::time::Duration> {
+    match WAIT_BUDGET.load(Ordering::Relaxed) {
+        0 => None,
+        n => Some(std::time::Duration::from_secs(n)),
+    }
+}
+
 /// Scans from the app, `poo watch`, schedule ticks and agents share index.json and
 /// report.json, so they take turns (`state/scan.lock`). With `reuse`, a report that another
 /// scan saved after this one asked serves instead of scanning again.
 pub fn scan_turn(reuse: bool) -> ScanTurn {
-    use std::os::unix::io::AsRawFd;
     if HOLDING.with(|h| h.get()) {
         return ScanTurn::Go(ScanLock(None));
     }
     let asked = now();
     let started = Instant::now();
-    let p = state_dir().join("scan.lock");
-    let _ = std::fs::create_dir_all(state_dir());
-    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&p) else {
-        return ScanTurn::Go(ScanLock(None));
-    };
-    let mut waited = false;
-    while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        if started.elapsed() > SCAN_WAIT {
+    let (f, waited) = match lock_in(&lock_path(), SCAN_WAIT) {
+        Ok(Some(l)) => l,
+        Ok(None) => return ScanTurn::Go(ScanLock(None)),
+        Err(_) => {
             trace(&started, "another scan holds the lock too long; scanning anyway");
             return ScanTurn::Go(ScanLock(None));
         }
-        waited = true;
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    };
     HOLDING.with(|h| h.set(true));
     let lock = ScanLock(Some(f));
     if waited {
@@ -3077,6 +3409,137 @@ fn blocked_warnings() -> Vec<String> {
         ));
     }
     out
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod priority_tests {
+    use super::*;
+
+    fn background() -> bool {
+        // SAFETY: getpriority takes plain integers; who 0 is the calling thread.
+        unsafe { libc::getpriority(libc::PRIO_DARWIN_THREAD, 0) == 1 }
+    }
+
+    fn opts(background: bool) -> ScanOptions {
+        ScanOptions { background, ..Default::default() }
+    }
+
+    #[test]
+    fn only_scans_nobody_waits_on_run_in_the_background_and_never_the_caller() {
+        let mut cfg = Config::default();
+        assert!(cfg.scan.low_priority);
+        let workers = in_scan_pool(&cfg, &opts(true), || rayon::broadcast(|_| background()));
+        assert!(!workers.is_empty() && workers.iter().all(|b| *b));
+        assert!(!background());
+        // A scan someone waits on keeps its priority.
+        let workers = in_scan_pool(&cfg, &opts(false), || rayon::broadcast(|_| background()));
+        assert!(workers.iter().all(|b| !*b));
+        cfg.scan.low_priority = false;
+        let workers = in_scan_pool(&cfg, &opts(true), || rayon::broadcast(|_| background()));
+        assert!(workers.iter().all(|b| !*b));
+    }
+
+    #[test]
+    fn what_a_background_scan_starts_runs_in_the_background() {
+        // The child looks after a pause, once the priority set right after its spawn is in place;
+        // 4 is the scheduling priority of background work.
+        let pri = || crate::util::run_capture(&["/bin/sh", "-c", "sleep 0.3; ps -o pri= -p $$"], 10).map(|s| s.trim().to_string());
+        assert_eq!(in_scan_pool(&Config::default(), &opts(true), pri).as_deref(), Some("4"));
+    }
+}
+
+#[cfg(test)]
+mod threads_tests {
+    use super::threads_for;
+
+    #[test]
+    fn half_the_cores_unless_set() {
+        assert_eq!(threads_for(None, 0, None, 14), 7);
+        assert_eq!(threads_for(None, 0, None, 1), 1);
+        assert_eq!(threads_for(None, 0, None, 3), 1);
+        assert_eq!(threads_for(None, 5, None, 14), 5);
+    }
+
+    #[test]
+    fn poo_env_then_config_then_rayon_env() {
+        assert_eq!(threads_for(Some(2), 5, Some(8), 14), 2);
+        assert_eq!(threads_for(None, 5, Some(8), 14), 5);
+        assert_eq!(threads_for(None, 0, Some(8), 14), 8);
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("poo-scan-lock-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A process id nobody has: a child that already exited and was reaped.
+    fn gone_pid() -> u32 {
+        let mut c = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        c.wait().unwrap();
+        c.id()
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "a Windows file lock keeps others from reading the holder's note")]
+    fn a_second_scan_waits_for_the_first_then_gives_up_at_its_limit() {
+        let d = dir("busy");
+        let p = d.join("scan.lock");
+        let (first, waited) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        assert!(!waited);
+        let t = Instant::now();
+        let busy = lock_in(&p, Duration::from_millis(200)).unwrap_err();
+        assert!(t.elapsed() >= Duration::from_millis(200) && t.elapsed() < Duration::from_secs(5));
+        let who = busy.0.clone().expect("the file names the scan that holds it");
+        assert_eq!(who.pid, std::process::id());
+        assert!(busy.to_string().ends_with("is still running"), "{}", busy);
+        drop(first);
+        let (_second, waited) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        assert!(!waited);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_waiter_gets_the_lock_once_the_holder_lets_go() {
+        let d = dir("handoff");
+        let p = d.join("scan.lock");
+        let (first, _) = lock_in(&p, Duration::from_secs(1)).unwrap().unwrap();
+        let q = p.clone();
+        let waiter = std::thread::spawn(move || lock_in(&q, Duration::from_secs(60)).map(|l| l.is_some()));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!waiter.is_finished(), "took a lock that is held");
+        drop(first);
+        assert_eq!(waiter.join().unwrap().unwrap(), true);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "runs /usr/bin/true")]
+    fn only_a_live_holder_is_named() {
+        let d = dir("stale");
+        let p = d.join("scan.lock");
+        // Left by a scan that crashed: nobody holds the lock, and the name is not believed.
+        std::fs::write(&p, format!("{} 1\n", gone_pid())).unwrap();
+        assert_eq!(holder_in(&p), None);
+        let (f, waited) = lock_in(&p, Duration::from_millis(50)).unwrap().unwrap();
+        assert!(!waited, "a lock nobody holds is taken at once, whatever the file says");
+        assert_eq!(holder_in(&p).map(|h| h.pid), Some(std::process::id()));
+        // Let go: the note goes first, so an older poo that takes the lock next (and writes
+        // none) is not mistaken for this scan.
+        HOLDING.with(|h| h.set(true));
+        drop(ScanLock(Some(f)));
+        assert!(!HOLDING.with(|h| h.get()));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
+        assert_eq!(holder_in(&p), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[cfg(test)]

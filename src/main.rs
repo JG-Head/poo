@@ -811,6 +811,19 @@ enum BackupsCmd {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Put a removed worktree back from any of its backups: recreate it at its branch or
+    /// commit, apply its stash, copy its files back. The backups stay.
+    Recover {
+        id: String,
+        /// Recreate it here instead of where it was (a new or empty folder).
+        #[arg(long, value_name = "DIR")]
+        to: Option<std::path::PathBuf>,
+        /// Show what it would do without doing it.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Apply the age limit and size budget from config now.
     Enforce,
     /// Print the backups folder.
@@ -1131,7 +1144,7 @@ fn filter(f: &FilterArgs, cat: &poo::catalog::Catalog) -> Result<Filter, CliErro
         group: f.group.clone(),
         project: f.project.as_ref().map(|p| {
             let e = poo::util::expand(p);
-            std::fs::canonicalize(&e).unwrap_or(e).to_string_lossy().to_string()
+            poo::util::canonicalize(&e).unwrap_or(e).to_string_lossy().to_string()
         }),
         tier: match &f.tier {
             Some(t) => Some(Tier::parse_any(t).ok_or_else(|| CliError::new("usage", 2, format!("unknown status `{}`", t)))?),
@@ -1292,6 +1305,10 @@ fn run_clean(ctx: &Ctx, out: &Out, mut report: poo::model::Report, items: Vec<po
 /// `unattended`: an agent cleaning on its own (`--max-tier auto`): check-first items are refused.
 #[allow(clippy::too_many_arguments)]
 fn run_clean_p(ctx: &Ctx, out: &Out, report: &mut poo::model::Report, items: Vec<poo::model::Item>, dry: bool, yes: bool, trash: bool, mode: RiskLevel, max_tier: Option<Tier>, progress: bool, unattended: bool) -> R {
+    // Windows is scan and report only. A dry run still shows each item, refused with the reason.
+    if cfg!(windows) && !dry {
+        return Err(CliError::new("unsupported", 1, clean::NOT_ON_WINDOWS).hint("scan, overview, ls and show work there; nothing is deleted"));
+    }
     if items.is_empty() {
         if out.json {
             emit(out, &json!({"freed_bytes": 0, "results": []}));
@@ -1527,7 +1544,7 @@ fn real_main(cli: Cli) -> R {
                         let what = if p.exists() { "is not a folder" } else { "does not exist" };
                         return Err(CliError::new("usage", 2, format!("--root {} {}", r, what)).hint("pass a folder to walk, e.g. --root ~/dev"));
                     }
-                    roots.push(std::fs::canonicalize(&p).unwrap_or(p));
+                    roots.push(poo::util::canonicalize(&p).unwrap_or(p));
                 }
                 opts.roots = Some(roots);
                 // Only these folders: global path rules (~/Library/Caches, ~/Downloads) and
@@ -2083,7 +2100,8 @@ fn real_main(cli: Cli) -> R {
                         Err(e) => log.push(format!("{}: failed: {}", id, e)),
                     }
                 }
-                let failed = log.iter().filter(|l| l.contains(": failed: ")).count();
+                // The app shows only the error, so it carries the reasons.
+                let failed: Vec<String> = log.iter().filter(|l| l.contains(": failed: ")).cloned().collect();
                 if out.json {
                     emit(&out, &json!({"done": log}));
                 } else {
@@ -2091,8 +2109,8 @@ fn real_main(cli: Cli) -> R {
                         println!("{}", l);
                     }
                 }
-                if failed > 0 {
-                    return Err(CliError::new("partial", 6, format!("{} of the installs failed", failed)));
+                if !failed.is_empty() {
+                    return Err(CliError::new("partial", 6, format!("{} of the installs failed ({})", failed.len(), failed.join("; "))));
                 }
             }
             IntegrationCmd::Uninstall { agent } => {
@@ -2624,7 +2642,7 @@ fn real_main(cli: Cli) -> R {
                 if task.is_some() || status.is_some() || pr.is_some() || !w.outputs.is_empty() || !w.keep_paths.is_empty() {
                     return Err(anyhow::anyhow!("--task, --status, --pr, --output and --keep-path describe a checkout: add --checkout").into());
                 }
-                let owner = owner.map(|o| std::fs::canonicalize(&o).map(|p| p.to_string_lossy().into_owned()).unwrap_or(o));
+                let owner = owner.map(|o| poo::util::canonicalize(&o).map(|p| p.to_string_lossy().into_owned()).unwrap_or(o));
                 set("owner", s(owner));
                 set("kind", s(kind));
                 set("rebuild", s(rebuild));
@@ -2794,6 +2812,8 @@ fn print_doctor(ctx: &Ctx, roots: &[std::path::PathBuf], detected: bool, integra
     let enabled = ctx.cfg.schedule.iter().filter(|s| s.enabled).count();
     if enabled == 0 {
         line(None, "no schedules".into(), Some("see `poo schedule presets`".into()));
+    } else if !cfg!(target_os = "macos") {
+        line(None, format!("{} schedule{} on", enabled, if enabled == 1 { "" } else { "s" }), Some(poo::schedule::NO_LAUNCHD.into()));
     } else if poo::schedule::agent_loaded() {
         line(Some(true), format!("scheduler running for {} schedule{}", enabled, if enabled == 1 { "" } else { "s" }), None);
     } else {
@@ -3038,6 +3058,29 @@ fn backups_cmd(ctx: &Ctx, out: &Out, cmd: BackupsCmd) -> R {
             }
             Ok(())
         }
+        BackupsCmd::Recover { id, to, dry_run, yes } => {
+            if backup::get(&id).is_none() {
+                return Err(CliError::new("not_found", 3, format!("no backup `{}`", id)).hint("ids come from `poo backups`"));
+            }
+            if !dry_run && !yes && !is_tty(0) {
+                return Err(CliError::new("needs_approval", 5, "recovering creates a worktree and writes files into it").hint("pass --yes, or --dry-run to preview"));
+            }
+            let r = backup::recover(&id, to.as_deref(), dry_run)?;
+            if out.json {
+                emit(out, &serde_json::to_value(&r).unwrap_or_default());
+            } else {
+                for step in &r.steps {
+                    println!("{} {}", if r.dry_run { "would" } else { "✓" }, step);
+                }
+                for m in &r.missing {
+                    println!("✗ missing: {}", m);
+                }
+                if !r.dry_run {
+                    println!("The backups stay until you prune them: poo backups prune {}", r.backups.join(" "));
+                }
+            }
+            Ok(())
+        }
         BackupsCmd::Enforce => {
             let r = backup::enforce(&ctx.cfg.backup);
             if out.json {
@@ -3089,7 +3132,7 @@ fn human_setup(ctx: &mut Ctx) -> R {
         }
         let p = poo::util::expand(s);
         if p.is_dir() {
-            roots.push(tilde(&std::fs::canonicalize(&p).unwrap_or(p)));
+            roots.push(tilde(&poo::util::canonicalize(&p).unwrap_or(p)));
         } else {
             eprintln!("  {} is not a folder", s);
         }

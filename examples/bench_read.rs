@@ -40,8 +40,7 @@ fn walk(dir: &Path, dev: u64, read: &(dyn Fn(&Path) -> Vec<Entry> + Sync), seen:
 }
 
 fn run(name: &str, root: &Path, read: &(dyn Fn(&Path) -> Vec<Entry> + Sync), par: bool) -> (Tot, f64) {
-    use std::os::unix::fs::MetadataExt;
-    let dev = std::fs::symlink_metadata(root).unwrap().dev();
+    let dev = poo::fsutil::dev(&std::fs::symlink_metadata(root).unwrap());
     let seen = Mutex::new(HashSet::new());
     let t0 = Instant::now();
     let t = walk(root, dev, read, &seen, par);

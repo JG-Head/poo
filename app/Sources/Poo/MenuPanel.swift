@@ -113,6 +113,8 @@ struct DiskSummary: View {
     var onReview: () -> Void
 
     var body: some View {
+        let disk = store.disk ?? report.disk
+        let freeFormatted = Fmt.bytes(disk.free)
         let ready = store.menuAreas.reduce(0) { $0 + $1.reclaim }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -121,13 +123,13 @@ struct DiskSummary: View {
                         .textStyle(.caption, weight: .medium)
                         .foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(Fmt.bytes(report.disk.free))
+                        Text(freeFormatted)
                             .textStyle(.largeTitle, weight: .semibold)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(store.menubarWarns ? Color.orange : Color.primary)
-                            .animation(.default, value: report.disk.free)
-                        Text("of \(Fmt.bytes(report.disk.total))")
+                            .animation(.default, value: freeFormatted)
+                        Text("of \(Fmt.bytes(disk.total))")
                             .textStyle(.callout)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -149,13 +151,13 @@ struct DiskSummary: View {
             }
             .textStyle(.callout, weight: .medium)
             .foregroundStyle(ready > 0 ? Palette.reclaim : Color.secondary)
-            DiskBreakdownBar(breakdown: DiskBreakdown(report: report), height: 8, onReview: onReview)
+            DiskBreakdownBar(breakdown: DiskBreakdown(report: report, disk: disk), height: 8, onReview: onReview)
                 .zIndex(2)
         }
         .contextMenu {
             Button("Copy Free Space") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(String(localized: "\(Fmt.bytes(report.disk.free)) free of \(Fmt.bytes(report.disk.total))"), forType: .string)
+                NSPasteboard.general.setString(String(localized: "\(Fmt.bytes(disk.free)) free of \(Fmt.bytes(disk.total))"), forType: .string)
             }
         }
     }

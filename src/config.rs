@@ -100,6 +100,14 @@ pub struct ScanConfig {
     /// Ask GitHub (through an installed, signed-in `gh`) whether a worktree's pull request
     /// merged. Catches squash merges of branches that changed after the merge.
     pub pr_lookup: bool,
+    /// Threads a scan uses; 0 is half the logical cores (at least 1). POO_SCAN_THREADS wins.
+    pub threads: usize,
+    /// Run the scans nobody waits on (`poo watch`, which the app runs while its window is open)
+    /// at background CPU and disk priority (macOS), so they yield to what you are doing.
+    pub low_priority: bool,
+    /// An agent's MCP call waits this long (seconds) for the report to update, its own scan or
+    /// another poo's, then answers from the last report and says how old it is; 0 waits.
+    pub mcp_wait_seconds: u64,
     /// relaxed | default | eager: scales every warm and idle window (x2, x1, x0.5).
     pub pace: Pace,
     /// Anything used this recently (minutes) is active now: no plan cleans it.
@@ -141,6 +149,9 @@ impl Default for ScanConfig {
             landed_idle_hours: 1,
             worktree_idle_hours: 4,
             pr_lookup: true,
+            threads: 0,
+            low_priority: true,
+            mcp_wait_seconds: 20,
             pace: Pace::Default,
             hot_minutes: 60,
         }
@@ -446,6 +457,9 @@ pub const KEYS: &[(&str, &str)] = &[
     ("scan.idle_hours", "Builds of other checkouts go idle after this many hours (default 6)."),
     ("scan.landed_idle_hours", "Builds of worktrees whose work landed (merged, squash-merged, rebased, PR merged) go unused after this many hours (default 1)."),
     ("scan.worktree_idle_hours", "Builds of agent worktrees nobody has open go idle after this many hours (default 4)."),
+    ("scan.threads", "Threads a scan uses (default 0: half the logical cores, at least 1). POO_SCAN_THREADS overrides it for one run; RAYON_NUM_THREADS applies only when this is 0."),
+    ("scan.low_priority", "Run the scans nobody waits on (`poo watch`, which the app runs while its window is open), and the git they start, at background CPU and disk priority so they yield to your work (default on; macOS). Scans you or an agent ask for keep normal priority; schedules run in the background anyway."),
+    ("scan.mcp_wait_seconds", "How long an agent's MCP call waits for the report to update (its own scan, or another poo's it takes turns with) before it answers from the last report and says how old it is (default 20; 0 waits for the scan). A clean by ids does not wait: it cleans those items from that report, checking each again (use since the scan included); ids it does not have, and a clean by plan, answer busy."),
     ("scan.pr_lookup", "Ask GitHub through `gh` whether a worktree's pull request merged (default on; answers cached)."),
     ("scan.max_depth / scan.exclude / scan.min_item_bytes / scan.fresh_seconds / scan.cache_minutes", "How deep and where poo walks, the smallest item shown, how long a report is reused before it updates from the file-change journal, and how long it is reused when a full walk would be needed."),
     ("backup.config_files", "Copy small ignored files (.env, Local.xcconfig) before removing a worktree (default on)."),
@@ -542,7 +556,7 @@ impl Config {
             return (roots, false);
         }
         // Folders turned down in `poo setup` are in scan.exclude: never walked.
-        let excluded: Vec<PathBuf> = self.scan.exclude.iter().map(|x| expand(x)).map(|p| std::fs::canonicalize(&p).unwrap_or(p)).collect();
+        let excluded: Vec<PathBuf> = self.scan.exclude.iter().map(|x| expand(x)).map(|p| crate::util::canonicalize(&p).unwrap_or(p)).collect();
         (detect_roots().into_iter().filter(|r| !excluded.contains(r)).collect(), true)
     }
 
@@ -573,7 +587,7 @@ pub fn detect_roots() -> Vec<PathBuf> {
         if crate::fsutil::held_back(&p) {
             continue;
         }
-        let Ok(canon) = std::fs::canonicalize(&p) else { continue };
+        let Ok(canon) = crate::util::canonicalize(&p) else { continue };
         // macOS volumes are usually case-insensitive: ~/Code and ~/code are one folder.
         let lower = PathBuf::from(canon.to_string_lossy().to_lowercase());
         let overlaps = out.iter().any(|o| {
