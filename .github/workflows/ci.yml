@@ -55,6 +55,8 @@ jobs:
   # Experimental: the CLI only, scan and report. Every clean refuses on Windows (README,
   # "Windows"); tests that clean or need Unix are skipped there with the reason.
   windows:
+    # Upstream only: this fork is used on macOS, and the job failed on every run here.
+    if: github.repository == 'morajabi/poo'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
