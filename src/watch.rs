@@ -98,7 +98,9 @@ pub fn run(ctx: &mut Ctx, o: &WatchOptions) -> Result<()> {
         let config_changed = config_now != config_mtime;
         let dev_due = is_dev_due(first_dev, last_dev, last_update, o.debounce);
         let other_due = other && last_update.elapsed() >= OTHER_GAP;
-        if dev_due || other_due || config_changed || last_update.elapsed() >= o.every {
+        // Someone answered a privacy prompt after the last update had skipped the folder.
+        let answered = crate::fsutil::answered_late();
+        if dev_due || other_due || config_changed || answered || last_update.elapsed() >= o.every {
             if crate::schedule::clean_running() && held_since.get_or_insert_with(Instant::now).elapsed() < CLEAN_HOLD {
                 continue;
             }
