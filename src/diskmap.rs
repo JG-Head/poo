@@ -223,15 +223,11 @@ fn measure_folder(path: Option<&Path>, paths: &[PathBuf], rest: bool, report: Op
         bytes,
         shared: bytes.saturating_sub(frees),
         tracked: tracked(report, paths).min(bytes),
-        partial: skip_alias || partly_readable(paths, &skipped_folders()),
+        partial: skip_alias || partly_readable(paths, &fsutil::skipped_folders()),
         children,
         other_bytes,
         other_count,
     }
-}
-
-fn skipped_folders() -> Vec<PathBuf> {
-    fsutil::held_back_folders().into_iter().chain(fsutil::blocked_folders()).collect()
 }
 
 fn partly_readable(paths: &[PathBuf], skipped: &[PathBuf]) -> bool {
@@ -269,7 +265,7 @@ pub fn measure(report: Option<&Report>) -> DiskMap {
         handles.into_iter().map(|(i, h)| (i, h.join().unwrap_or_default())).collect()
     });
     measured.sort_by_key(|(i, _)| *i);
-    let skipped = skipped_folders();
+    let skipped = fsutil::skipped_folders();
     let mut areas: Vec<Area> = list
         .iter()
         .zip(measured)

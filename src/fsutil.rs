@@ -8,7 +8,9 @@ use std::os::unix::fs::MetadataExt;
 use crate::windows::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -27,7 +29,8 @@ pub struct Entry {
 
 /// Folders macOS guards with a consent prompt. Until someone answers, the first read of
 /// one blocks: forever, if nobody is at the Mac. Each is probed once, off-thread, with a
-/// timeout; a folder that does not answer is skipped for the rest of the run.
+/// timeout; a folder that does not answer is skipped for the rest of the run, and read by the
+/// next one if the answer came late.
 /// Folders whose children are probed one by one: macOS can guard any of them with a
 /// consent prompt (another app's data, media, iCloud), and which ones differs per Mac.
 /// Longest first, so the most specific parent decides.
@@ -48,8 +51,13 @@ fn guarded_parents() -> &'static Vec<PathBuf> {
     })
 }
 
+/// Folders skipped this run because they did not answer.
 static BLOCKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static HELD_BACK: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// Folders this process asked and is still waiting on, across runs.
+static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// Whether a folder answered after the run that asked had moved on.
+static LATE: AtomicBool = AtomicBool::new(false);
 
 /// Whether a first read inside `point` (a child of a guarded parent) can show a macOS
 /// privacy prompt: Files & Folders, other apps' data, Contacts, Calendars, iCloud Drive,
@@ -114,6 +122,22 @@ pub fn held_back(dir: &Path) -> bool {
     !chosen_roots().iter().any(|r| r.starts_with(&point) || point.starts_with(r))
 }
 
+/// Starts a scan's own list of skipped folders. In a process that scans many times (`poo
+/// watch`), a folder skipped before gets another look, unless its answer is still awaited.
+pub fn start_run() {
+    // First: an answer that comes while the rest is reset asks for one more scan.
+    LATE.store(false, Ordering::SeqCst);
+    let pending = PENDING.lock().unwrap().clone();
+    probe_cache().lock().unwrap().retain(|d, ok| *ok || pending.contains(d));
+    HELD_BACK.lock().unwrap().clear();
+    *BLOCKED.lock().unwrap() = pending;
+}
+
+/// Whether a skipped folder has answered since the last scan started: a new one can read it.
+pub fn answered_late() -> bool {
+    LATE.load(Ordering::SeqCst)
+}
+
 /// Prompt-guarded folders skipped this run because Poo lacks Full Disk Access.
 pub fn held_back_folders() -> Vec<PathBuf> {
     let mut v = HELD_BACK.lock().unwrap().clone();
@@ -128,6 +152,11 @@ pub fn blocked_folders() -> Vec<PathBuf> {
     v.sort();
     v.dedup();
     v
+}
+
+/// Every folder skipped this run, whatever the reason.
+pub fn skipped_folders() -> Vec<PathBuf> {
+    held_back_folders().into_iter().chain(blocked_folders()).collect()
 }
 
 /// The folder whose answer decides whether reading `path` might block, if any: the child
@@ -149,11 +178,14 @@ pub fn readable_without_blocking(path: &Path) -> bool {
         return ok;
     }
     let ok = answers(&g);
-    LAST.with(|l| *l.borrow_mut() = Some((g, ok)));
+    // Not a no: the answer may still come.
+    if ok {
+        LAST.with(|l| *l.borrow_mut() = Some((g, ok)));
+    }
     ok
 }
 
-/// Probes the guard points of many paths at once (one shared 3s wait, not one per folder)
+/// Probes the guard points of many paths at once (one shared wait, not one per folder)
 /// and returns which paths are safe to read.
 pub fn readable_many(paths: &[PathBuf]) -> Vec<bool> {
     let mut points: Vec<PathBuf> = paths.iter().filter_map(|p| guard_point(p)).collect();
@@ -177,9 +209,54 @@ fn probe_cache() -> &'static Mutex<std::collections::HashMap<PathBuf, bool>> {
     CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
-/// Probes folders not yet known, all at once, within one shared deadline.
+/// How long a folder may stay silent before it is skipped.
+const ANSWER_WAIT: Duration = Duration::from_secs(3);
+
+/// A folder that took this long was most likely showing a prompt, and someone answered it.
+const PROMPTED: Duration = Duration::from_millis(200);
+
+/// When a prompt was last answered, whichever thread was waiting on it.
+static LAST_PROMPTED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Which of `n` folders answer before `wait` passes with no prompt answered. macOS shows its
+/// prompts one at a time and threads probe on their own, so with a deadline each, the folders
+/// at the end of the queue would be skipped even when someone answers every prompt right away.
+fn collect_answers(rx: &Receiver<usize>, n: usize, wait: Duration, last_prompted: &Mutex<Option<Instant>>) -> Vec<bool> {
+    let started = Instant::now();
+    let mut answered = vec![false; n];
+    let mut left = n;
+    while left > 0 {
+        let from = last_prompted.lock().unwrap().map_or(started, |t| t.max(started));
+        let Some(rest) = wait.checked_sub(from.elapsed()) else { break };
+        match rx.recv_timeout(rest) {
+            Ok(i) => {
+                answered[i] = true;
+                left -= 1;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    answered
+}
+
+/// A folder answered after its run skipped it: later runs, here and elsewhere, may read it.
+fn settle_late(d: &Path) {
+    probe_cache().lock().unwrap().insert(d.to_path_buf(), true);
+    PENDING.lock().unwrap().retain(|p| p != d);
+    forget_silent(d);
+    if let Some(p) = guard_point(d).filter(|p| prompts(p)) {
+        remember_answered(vec![p]);
+    }
+    LATE.store(true, Ordering::SeqCst);
+}
+
+/// Probes folders not yet known, all at once, sharing the wait.
 fn probe_many(dirs: &[PathBuf]) {
     let cache = probe_cache();
+    if dirs.iter().all(|d| cache.lock().unwrap().contains_key(d)) {
+        return;
+    }
     let silent = load_silent();
     let now = crate::util::now();
     let mut todo = vec![];
@@ -211,38 +288,35 @@ fn probe_many(dirs: &[PathBuf]) {
         let tx = tx.clone();
         let d = d.clone();
         std::thread::spawn(move || {
+            let asked = Instant::now();
             // An error (missing, no permission) answers too: only silence is a problem.
             let _ = std::fs::read_dir(&d).map(|mut it| it.next());
+            if asked.elapsed() >= PROMPTED {
+                *LAST_PROMPTED.lock().unwrap() = Some(Instant::now());
+            }
             let _ = tx.send(i);
         });
     }
     drop(tx);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let mut answered = vec![false; todo.len()];
-    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
-        match rx.recv_timeout(left) {
-            Ok(i) => answered[i] = true,
-            Err(_) => break,
-        }
-        if answered.iter().all(|a| *a) {
-            break;
-        }
-    }
+    let answered = collect_answers(&rx, todo.len(), ANSWER_WAIT, &LAST_PROMPTED);
     let mut silent_now = vec![];
     let mut newly_answered = vec![];
     let mut c = cache.lock().unwrap();
-    for (d, ok) in todo.into_iter().zip(answered) {
+    for (d, ok) in todo.iter().zip(answered) {
         if !ok {
             BLOCKED.lock().unwrap().push(d.clone());
+            PENDING.lock().unwrap().push(d.clone());
             silent_now.push(d.clone());
-        } else if let Some(p) = guard_point(&d).filter(|p| prompts(p)) {
+        } else if let Some(p) = guard_point(d).filter(|p| prompts(p)) {
             newly_answered.push(p);
         }
-        c.insert(d, ok);
+        c.insert(d.clone(), ok);
     }
     drop(c);
     if !silent_now.is_empty() {
         remember_silent(&silent_now);
+        // Only now that the silence is on record, so a late answer can take it back.
+        std::thread::spawn(move || rx.iter().for_each(|i| settle_late(&todo[i])));
     }
     if !newly_answered.is_empty() {
         remember_answered(newly_answered);
@@ -609,13 +683,13 @@ pub fn dev(md: &std::fs::Metadata) -> u64 {
     md.dev()
 }
 
-/// A folder that stayed silent is most likely showing a privacy prompt nobody answered:
-/// leave it alone for a day rather than asking again.
+/// The longest a folder that stayed silent is left alone before asking it again.
 const SILENT_FOR: i64 = 24 * 60 * 60;
 
-/// When a folder stayed silent, and whether poo had Full Disk Access then.
+/// When a folder first stayed silent, when it last did, and whether poo had Full Disk Access.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Silence {
+    since: i64,
     at: i64,
     full_access: bool,
 }
@@ -625,11 +699,24 @@ impl Silence {
         now - self.at < SILENT_FOR
     }
 
-    /// Whether to skip the folder without asking it again. Full Disk Access answers every
-    /// prompt, so silence from before it was granted says nothing now; silence despite it (a
-    /// hung network volume or cloud provider) still counts.
+    /// Whether to skip the folder without asking it again.
+    ///
+    /// Silence despite Full Disk Access is a hung network volume or cloud provider: left alone
+    /// for a day. Without it, the folder is most likely showing a prompt, and nothing says when
+    /// someone answers it: the next run asks again, then each time the silence has doubled, up
+    /// to a day. Full Disk Access answers every prompt, so silence from before it was granted
+    /// says nothing now.
     fn holds(&self, now: i64, full_access: bool) -> bool {
-        self.recent(now) && (self.full_access || !full_access)
+        if self.full_access {
+            return self.recent(now);
+        }
+        !full_access && now - self.at < (self.at - self.since).min(SILENT_FOR)
+    }
+
+    /// The note for a folder silent again now, after `before`.
+    fn again(before: Option<&Silence>, now: i64, full_access: bool) -> Silence {
+        let since = before.filter(|b| b.full_access == full_access).map_or(now, |b| b.since);
+        Silence { since, at: now, full_access }
     }
 }
 
@@ -677,16 +764,34 @@ fn load_silent() -> HashMap<PathBuf, Silence> {
     std::fs::read(silent_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Held while the notes are read, changed and written back: threads probe on their own.
+static NOTES: Mutex<()> = Mutex::new(());
+
 fn remember_silent(dirs: &[PathBuf]) {
+    let _notes = NOTES.lock().unwrap();
     let mut m = load_silent();
     let now = crate::util::now();
-    m.retain(|_, n| n.recent(now));
+    // Kept a day past the longest hold, so asking again then still knows how long it has been.
+    m.retain(|_, n| now - n.at < 2 * SILENT_FOR);
     for d in dirs {
-        m.insert(d.clone(), Silence { at: now, full_access: full_disk_access() });
+        let note = Silence::again(m.get(d), now, full_disk_access());
+        m.insert(d.clone(), note);
     }
+    save_silent(&m);
+}
+
+fn forget_silent(d: &Path) {
+    let _notes = NOTES.lock().unwrap();
+    let mut m = load_silent();
+    if m.remove(d).is_some() {
+        save_silent(&m);
+    }
+}
+
+fn save_silent(m: &HashMap<PathBuf, Silence>) {
     let f = silent_file();
     let _ = std::fs::create_dir_all(f.parent().unwrap());
-    if let Ok(data) = serde_json::to_vec(&m) {
+    if let Ok(data) = serde_json::to_vec(m) {
         let tmp = f.with_extension(format!("json.tmp-{}", std::process::id()));
         if std::fs::write(&tmp, data).is_ok() {
             let _ = std::fs::rename(tmp, f);
@@ -712,12 +817,47 @@ mod prompt_tests {
 
     #[test]
     fn silence_from_before_full_disk_access_is_forgotten_once_granted() {
-        let before = Silence { at: 1_000, full_access: false };
+        let before = Silence { since: 0, at: 1_000, full_access: false };
         assert!(before.holds(1_060, false));
         assert!(!before.holds(1_060, true));
         // Silent despite the access: a hung volume, skipped with or without it.
-        let hung = Silence { at: 1_000, full_access: true };
+        let hung = Silence { since: 1_000, at: 1_000, full_access: true };
         assert!(hung.holds(1_060, true) && hung.holds(1_060, false));
         assert!(!hung.holds(1_000 + SILENT_FOR, true) && !before.holds(1_000 + SILENT_FOR, false));
+    }
+
+    #[test]
+    fn an_unanswered_prompt_is_asked_again_as_its_silence_doubles() {
+        let mut note = Silence::again(None, 1_000, false);
+        assert!(!note.holds(1_001, false), "the next run asks again");
+        note = Silence::again(Some(&note), 1_030, false);
+        assert!(note.holds(1_059, false) && !note.holds(1_060, false));
+        note = Silence::again(Some(&note), 1_060, false);
+        assert!(note.holds(1_119, false) && !note.holds(1_120, false));
+        // Never left alone for more than a day.
+        note = Silence::again(Some(&note), 1_000 + 5 * SILENT_FOR, false);
+        assert!(note.holds(note.at + SILENT_FOR - 1, false) && !note.holds(note.at + SILENT_FOR, false));
+    }
+
+    #[test]
+    fn prompts_answered_one_after_another_are_all_waited_for() {
+        let wait = Duration::from_secs(2);
+        let last = Mutex::new(None);
+        // Two threads probe on their own: one three folders, the other two, one of them hung.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let last = &last;
+            let first = s.spawn(move || collect_answers(&rx, 3, wait, last));
+            let second = s.spawn(move || collect_answers(&rx2, 2, wait, last));
+            for (tx, i) in [(&tx, 0), (&tx, 1), (&tx, 2), (&tx2, 0)] {
+                std::thread::sleep(wait * 3 / 10);
+                *last.lock().unwrap() = Some(Instant::now());
+                tx.send(i).unwrap();
+            }
+            assert_eq!(first.join().unwrap(), [true, true, true]);
+            // Answered after more than one wait, and only because the others were before it.
+            assert_eq!(second.join().unwrap(), [true, false]);
+        });
     }
 }

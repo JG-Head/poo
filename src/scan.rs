@@ -645,6 +645,7 @@ pub fn scan(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Report {
 }
 
 fn scan_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSet<PathBuf>) {
+    crate::fsutil::start_run();
     in_scan_pool(cfg, opts, || scan_walk(cfg, cat, opts))
 }
 
@@ -873,6 +874,10 @@ fn scan_walk(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> (Report, HashSe
                 projects: found_projects.clone(),
                 slow_at: now(),
                 dirs: std::mem::take(&mut *ctx.big.lock().unwrap()),
+                skipped: crate::fsutil::skipped_folders()
+                    .into_iter()
+                    .filter(|d| roots.iter().any(|r| r.starts_with(d) || d.starts_with(r)))
+                    .collect(),
             });
         }
         trace(&started, "index saved");
@@ -2572,6 +2577,11 @@ pub struct Index {
     /// `brew_signature()` when Homebrew last answered: unchanged, it is not asked again.
     #[serde(default)]
     pub brew_sig: String,
+    /// Folders in or around the roots that the last full walk skipped because macOS was
+    /// waiting for permission. What they hold is in no index, so once one can be read only
+    /// another full walk finds it.
+    #[serde(default)]
+    pub skipped: Vec<PathBuf>,
 }
 
 fn index_path() -> PathBuf {
@@ -2747,6 +2757,7 @@ pub fn scan_incremental(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Opti
 }
 
 fn scan_incremental_with_known(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Option<(Report, HashSet<PathBuf>)> {
+    crate::fsutil::start_run();
     in_scan_pool(cfg, opts, || scan_incremental_in(cfg, cat, opts))
 }
 
@@ -2769,6 +2780,9 @@ fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Optio
         let changed: Vec<&str> = parts.iter().filter(|(k, v)| idx.parts.get(*k) != Some(v)).map(|(k, _)| k.as_str()).collect();
         let what = if idx.parts.is_empty() { "index from an older poo".to_string() } else { changed.join(", ") };
         return full_walk_because(&started, format!("settings changed: {}", what));
+    }
+    if let Some(d) = idx.skipped.iter().find(|d| crate::fsutil::answers(d)) {
+        return full_walk_because(&started, format!("{} can be read now", crate::util::tilde(d)));
     }
     trace(&started, "load");
     let new_id = crate::fsevents::current_id();
@@ -3164,6 +3178,7 @@ fn scan_incremental_in(cfg: &Config, cat: &Catalog, opts: &ScanOptions) -> Optio
         projects: projects.clone(),
         slow_at,
         dirs,
+        skipped: idx.skipped,
     });
     trace(&started, "index");
     warnings.extend(blocked_warnings());
